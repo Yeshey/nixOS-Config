@@ -24,6 +24,7 @@
       # llama-swap-qwen-3-6
       # llama-swap-inkling-mini
       open-webui
+      strata
 
       # hosting
       # speedtest-tracker

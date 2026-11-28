@@ -5,8 +5,12 @@
     {
       environment = inputs.self.lib.mkIfPersistence config {
         persistence."/persistent".directories = [
-          # default dataDir uses DynamicUser -> real path is under /var/lib/private
-          { directory = "/var/lib/private/strata"; mode = "u=rwx,g=,o="; }
+          {
+            directory = "/var/lib/strata";
+            user = "strata";
+            group = "strata";
+            mode = "0750";
+          }
         ];
       };
     };
