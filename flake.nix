@@ -44,7 +44,7 @@
     };
     impermanence.url = "github:nix-community/impermanence";
     import-tree.url = "github:vic/import-tree";
-    llama-cpp.url = "github:unslothai/llama.cpp/b12776-mix-ef2df21";
+    llama-cpp.url = "github:ggml-org/llama.cpp/b12631";
     nix-darwin = {
       url = "github:LnL7/nix-darwin/nix-darwin-26.05";
       inputs.nixpkgs.follows = "nixpkgs-darwin";
