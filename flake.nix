@@ -96,5 +96,6 @@
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    strata-nix.url = "github:rake5k/strata.nix/893f924e83e789e5f81e3f3f1407da3186b98ee4";
   };
 }
