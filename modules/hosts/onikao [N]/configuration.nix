@@ -16,10 +16,13 @@
       xrdp
       firefox
       vscodium
+      llama-swap-inkling-mini
       # strata
       # jupyter
       # ollama
     ];
+    # AMD box: do not inherit the 6 GB NVIDIA expert pin. Unverified starting point.
+    custom.inklingMini.args = "-ngl 99 -c 32768";
     home-manager.sharedModules = [
       inputs.self.modules.homeManager.onikao
     ];
