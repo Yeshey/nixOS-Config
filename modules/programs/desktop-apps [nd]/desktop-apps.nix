@@ -27,6 +27,7 @@
           tor-browser
           qutebrowser
           qpwgraph # change sound inputs and outputs
+          resources
 
           unstable.t3code
 
