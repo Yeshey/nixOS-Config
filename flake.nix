@@ -44,7 +44,7 @@
     };
     impermanence.url = "github:nix-community/impermanence";
     import-tree.url = "github:vic/import-tree";
-    llama-cpp.url = "github:ggml-org/llama.cpp/b12631";
+    llama-cpp.url = "github:ggml-org/llama.cpp";
     nix-darwin = {
       url = "github:LnL7/nix-darwin/nix-darwin-26.05";
       inputs.nixpkgs.follows = "nixpkgs-darwin";
@@ -91,6 +91,10 @@
     plasma-manager = {
       url = "github:nix-community/plasma-manager";
       inputs.nixpkgs.follows = "nixpkgs";
+    };
+    rustingstrata = {
+      url = "github:RustingStudio/RustingStrata";
+      flake = false;
     };
     sops-nix = {
       url = "github:Mic92/sops-nix";

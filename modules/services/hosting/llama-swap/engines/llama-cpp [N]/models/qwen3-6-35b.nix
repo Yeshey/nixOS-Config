@@ -1,8 +1,5 @@
 # curl -N http://skyloft.tailb6874b.ts.net:9090/logs/stream/qwen3-6-35b-a3b
-{ inputs, config, ... }:
-let
-  top = config;
-in
+{ inputs, ... }:
 {
   flake.modules.nixos.llama-swap-qwen-3-6 =
     {
@@ -18,11 +15,9 @@ in
       modelRepo = "unsloth/Qwen3.6-35B-A3B-GGUF";
       modelQuant = "UD-IQ3_XXS";
 
-      # CUDA on if global cudaSupport or nvidia video driver set.
-      cudaGlobal = config.nixpkgs.config.cudaSupport or false;
-      nvidiaDriver = lib.elem "nvidia" (config.services.xserver.videoDrivers or [ ]);
-      cudaEnabled = cudaGlobal || nvidiaDriver;
+      cudaEnabled = inputs.self.lib.llamaSwap.hasCuda config lib;
 
+      # Uses nixpkgs llama-cpp so CPU-only hosts (skyloft aarch64) avoid compiling mainline llama.cpp.
       llamaPackage =
         if cudaEnabled then
           pkgs.unstable.llama-cpp.override { cudaSupport = true; }
@@ -32,12 +27,9 @@ in
     {
       imports = [ inputs.self.modules.nixos.llama-swap ];
 
-      users.users.llama-swap.extraGroups = lib.optionals cudaEnabled [
-        "video"
-        "render"
-      ];
-
       services.llama-swap.settings.models."qwen3-6-35b-a3b" = {
+        name = "llama.cpp · Qwen 3.6 35B-A3B (UD-IQ3_XXS)";
+        description = "Qwen 3.6 35B-A3B MoE via HuggingFace cache";
         proxy = "http://127.0.0.1:\${PORT}";
         cmd = ''
           ${lib.getExe' llamaPackage "llama-server"} \
@@ -56,16 +48,12 @@ in
           "HF_HOME=${hfHome}"
           "LLAMA_CACHE=${hfHome}/hub"
         ];
+        metadata = {
+          engine = "llama-cpp";
+          quant = modelQuant;
+        };
       };
 
-      systemd.services.llama-swap = {
-        serviceConfig = lib.optionalAttrs cudaEnabled {
-          SupplementaryGroups = [
-            "video"
-            "render"
-          ];
-        };
-        environment.HF_HOME = hfHome;
-      };
+      systemd.services.llama-swap.environment.HF_HOME = hfHome;
     };
 }

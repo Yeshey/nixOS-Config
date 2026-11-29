@@ -1,0 +1,67 @@
+{ inputs, ... }:
+{
+  flake.modules.nixos.rustingstrata-inkling-2-mini-iq2 =
+    {
+      config,
+      pkgs,
+      lib,
+      ...
+    }:
+    let
+      ls = inputs.self.lib.llamaSwap;
+      modelId = "rustingstrata/inkling-2-mini-iq2";
+      modelPath = "${ls.modelDir}/Inkling-2-Mini-UD-IQ2_XXS.gguf";
+      # UD-IQ2_XXS (8.49 GB / 7.90 GiB) has zero MXFP4 tensors (unlike UD-Q2_K_XL which has 1 MXFP4
+      # tensor unsupported by RustingStrata) and fits comfortably in 16 GB RAM + 6 GB VRAM.
+      modelUrl = "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/main/Mainline_Support/Inkling-2-Mini-UD-IQ2_XXS.gguf_file";
+      rustingstrataPkg = config.services.llama-swap-engines.rustingstrata.package;
+
+      startScript = pkgs.writeShellScript "llama-swap-start-rustingstrata-inkling-2-mini-iq2" ''
+        set -euo pipefail
+        port="$1"
+
+        ${ls.mkEnsureFile {
+          inherit pkgs lib;
+          path = modelPath;
+          url = modelUrl;
+          label = "Inkling 2 Mini (Mainline_Support UD-IQ2_XXS, 8.49 GB)";
+        }}
+
+        exec ${lib.getExe rustingstrataPkg} serve \
+          --model ${lib.escapeShellArg modelPath} \
+          --alias ${lib.escapeShellArg modelId} \
+          --gpu \
+          --addr "127.0.0.1:$port" \
+          --ctx 65536 \
+          --kv q4 \
+          --vram-margin 384 \
+          --ram-margin 2048 \
+          --cache-ram 0 \
+          --mmproj none \
+          --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
+      '';
+    in
+    {
+      imports = [ inputs.self.modules.nixos.llama-swap-rustingstrata ];
+
+      services.llama-swap.settings.models.${modelId} = {
+        name = "RustingStrata · Inkling 2 Mini (UD-IQ2_XXS)";
+        description = "26.4B looped MoE (3 loops) · 8.49 GB quant sized for 16 GB RAM + 6 GB VRAM";
+        aliases = [ "inkling-2-mini" ];
+        proxy = "http://127.0.0.1:\${PORT}";
+        checkEndpoint = "/health";
+        cmd = "${startScript} \${PORT}";
+        ttl = 300;
+        env = [
+          # Bump <8 GB GPU weight share from 0.6 -> 0.75 (~4.3 GiB on 6 GB RTX 2060) to preload
+          # 11/12 core loop layers while keeping ~1.4 GiB free for dynamic q4 KV + staging.
+          "STRATA_DS_GPU_FRACTION=0.75,0.9"
+        ];
+        metadata = {
+          engine = "rustingstrata";
+          quant = "UD-IQ2_XXS";
+          loops = 3;
+        };
+      };
+    };
+}
