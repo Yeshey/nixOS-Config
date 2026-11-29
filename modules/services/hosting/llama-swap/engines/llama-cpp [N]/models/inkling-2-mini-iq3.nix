@@ -1,3 +1,5 @@
+# Monitor live prefill/decode: curl -N http://hyrulecastle.tailb6874b.ts.net:9090/logs/stream/llama-cpp/inkling-2-mini-iq3
+# Unload / abort stuck job:    curl -s http://hyrulecastle.tailb6874b.ts.net:9090/unload
 { inputs, ... }:
 {
   flake.modules.nixos.llama-cpp-inkling-2-mini-iq3 =

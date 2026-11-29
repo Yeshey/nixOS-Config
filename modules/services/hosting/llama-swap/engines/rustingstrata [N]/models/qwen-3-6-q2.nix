@@ -1,3 +1,6 @@
+# Monitor live prefill/decode: curl -N http://hyrulecastle.tailb6874b.ts.net:9090/logs/stream/rustingstrata/qwen3.6-35b-a3b-q2
+# Active model stats (JSON):   curl -s http://hyrulecastle.tailb6874b.ts.net:9090/upstream/rustingstrata/qwen3.6-35b-a3b-q2/api/stats | jq
+# Unload / abort stuck job:    curl -s http://hyrulecastle.tailb6874b.ts.net:9090/unload
 { inputs, ... }:
 {
   flake.modules.nixos.rustingstrata-qwen-3-6-q2 =

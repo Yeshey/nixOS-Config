@@ -1,3 +1,6 @@
+# Monitor live prefill/decode: curl -N http://hyrulecastle.tailb6874b.ts.net:9090/logs/stream/rustingstrata/inkling-2-mini-iq3
+# Active model stats (JSON):   curl -s http://hyrulecastle.tailb6874b.ts.net:9090/upstream/rustingstrata/inkling-2-mini-iq3/api/stats | jq
+# Unload / abort stuck job:    curl -s http://hyrulecastle.tailb6874b.ts.net:9090/unload
 { inputs, ... }:
 {
   flake.modules.nixos.rustingstrata-inkling-2-mini-iq3 =

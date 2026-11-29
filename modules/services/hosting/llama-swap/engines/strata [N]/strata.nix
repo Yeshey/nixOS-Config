@@ -1,3 +1,5 @@
+# Monitor live prefill/decode (on onikao): journalctl -u strata -f
+# Web UI / stats (onikao):                 http://onikao.tailb6874b.ts.net:9080/
 { inputs, ... }:
 {
   flake.modules.nixos.strata = {
