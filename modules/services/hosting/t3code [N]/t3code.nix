@@ -1,3 +1,6 @@
+# to exclude the worst and biggest tools
+# --exclude-tools mcp__t3-code__t3_thread_*,mcp__t3-code__t3_project_*,mcp__t3-code__t3_environment_*,mcp__t3-code__t3_worktree_*,mcp__t3-code__t3_attachment_*,mcp__t3-code__t3_workflow_stop,mcp__t3-code__t3_background_wait,mcp__t3-code__t3_pending_request,mcp__t3-code__t3_queue,mcp__t3-code__device_*,mcp__t3-code__*schedule*,mcp__t3-code__orchestrator_capabilities,mcp__t3-code__delegate_task,mcp__t3-code__task_*,mcp__t3-code__request_secret,mcp__t3-code__create_threads,mcp__t3-code__preview_recording_*,mcp__t3-code__preview_set_appearance,mcp__t3-code__*pull_request_guide*
+
 { config, ... }:
 let
   hm = config.flake.modules.homeManager;
