@@ -32,7 +32,7 @@
           --alias ${lib.escapeShellArg modelId} \
           --gpu \
           --addr "127.0.0.1:$port" \
-          --ctx 32768 \
+          --ctx 98304 \
           --kv turbo4 \
           --vram-margin 384 \
           --ram-margin 2048 \

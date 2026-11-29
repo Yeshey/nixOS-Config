@@ -46,8 +46,8 @@
         "minicpm5-2b-ollama" = 32768;
         "lfm3-hyrulecastle-ollama" = 150528;
         "ling3-tiny-hyrulecastle-ollama" = 131072;
-        "skyloft-qwen3-6-35b-a3b" = 32768;
-        "hyrulecastle-qwen3-6-35b-a3b" = 32768;
+        "skyloft-qwen3-6-35b-a3b" = 131072;
+        "hyrulecastle-qwen3-6-35b-a3b" = 98304;
         "onikao-qwen3-8-flash-next" = 32768;
       };
 
