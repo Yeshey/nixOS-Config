@@ -48,7 +48,6 @@
       services.llama-swap.settings.models.${modelId} = {
         name = "RustingStrata · Inkling 2 Mini (UD-IQ2_XXS)";
         description = "26.4B looped MoE (3 loops) · 8.49 GB quant sized for 16 GB RAM + 6 GB VRAM";
-        aliases = [ "inkling-2-mini" ];
         proxy = "http://127.0.0.1:\${PORT}";
         checkEndpoint = "/health";
         cmd = "${startScript} \${PORT}";
