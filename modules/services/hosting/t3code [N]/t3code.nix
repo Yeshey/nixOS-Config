@@ -26,7 +26,7 @@ in
                 pkgs.coreutils
                 pkgs.gnutar
                 pkgs.gzip
-                pkgs.tailscale # <-- ADDED: Allows t3 to find and execute the tailscale CLI
+                pkgs.tailscale
               ]
             }:${config.home.profileDirectory}/bin"
           ];
