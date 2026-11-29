@@ -12,6 +12,7 @@
         "8445" = "http://127.0.0.1:3773";  # T3 Code (must be kept here so `serve set-raw` does not wipe it)
         "8446" = "http://127.0.0.1:20128"; # OmniRoute
         "8447" = "http://127.0.0.1:11111"; # open-webui
+        "9444" = "http://127.0.0.1:2998";  # code-server
       };
 
       serveConfig = pkgs.writeText "skyloft-tailscale-serve.json" (
