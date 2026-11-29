@@ -34,7 +34,6 @@
       # openhands
       llama-swap-qwen-3-6
       tailscale-skyloft
-      # pithagoras
       forgejo
       openclaw
       # arcane

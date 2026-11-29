@@ -60,6 +60,7 @@
         openclaw_artificial_analysis = secret "openclaw_artificial_analysis";
         gemini_api_key = secret "gemini_api_key";
         litellm_master_key = secret "litellm_master_key";
+        omniroute_api_key = secret "omniroute_api_key";
         openrouter = secret "openrouter";
         iaedu_api_key = secret "iaedu_api_key";
         opencode_key = secret "opencode_key";
@@ -135,6 +136,7 @@
           "/run/openclaw-secrets/tavily" = ro config.sops.secrets.openclaw_tavily_key.path;
           "/run/openclaw-secrets/telegram" = ro config.sops.secrets.telegram_openclawinator_bot.path;
           "/run/openclaw-secrets/litellm" = ro config.sops.templates."openclaw-litellm-key".path;
+          "/run/openclaw-secrets/omniroute" = ro config.sops.secrets.omniroute_api_key.path;
           # Reuse Skyloft's existing SOPS identity. Never copy this into Git.
           "/run/openclaw-secrets/sops-ssh-key" = ro "/etc/ssh/ssh_host_ed25519_key";
           "/run/openclaw-secrets/github-app-key" = ro config.sops.secrets.openclaw_github_app_key.path;

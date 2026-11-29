@@ -1,5 +1,5 @@
 {
-  model = "weak-fallback-chain";
+  model = "auto/best-chat";
   skills = [ "github" "model-benchmarks" "container-rebuild" ];
   allowAgents = [ "planner" "worker" "reviewer" "fixer" ];
   tools = [

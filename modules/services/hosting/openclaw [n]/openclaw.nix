@@ -43,36 +43,39 @@
       };
 
       localCtx = {
-        "mimo-v2.6-9b-hyrulecastle-ollama" = 32768;
         "minicpm5-2b-ollama" = 32768;
         "lfm3-hyrulecastle-ollama" = 150528;
+        "ling3-tiny-hyrulecastle-ollama" = 131072;
         "skyloft-qwen3-6-35b-a3b" = 32768;
+        "hyrulecastle-qwen3-6-35b-a3b" = 32768;
+        "onikao-qwen3-8-flash-next" = 32768;
       };
 
-      mkLitellmModel = id: {
+      mkModel = id: {
         inherit id;
         name = id;
         reasoning = false;
         input = [ "text" ];
-        # Conservative: chains fall through GLM/DeepSeek/Gemini/etc. with
-        # different limits, so cap at what the weakest hop can handle.
-        # Local Ollama models override via `localCtx` above.
         contextWindow = localCtx.${id} or 128000;
         maxTokens = 8192;
       };
 
-      litellmModelIds = lib.unique (
+      omnirouteModelIds = lib.unique (
         [
-          "strong-fallback-chain"
-          "weak-fallback-chain"
-          "inceptio-mercury-3"
-          "mimo-v2.6-9b-hyrulecastle-ollama"
-          "minicpm5-2b-ollama"
-          "lfm3-hyrulecastle-ollama" # Replaced woof-fixed-128k
-          "skyloft-qwen3-6-35b-a3b"
+          "auto/best-chat"
+          "auto/smart"
         ]
         ++ lib.mapAttrsToList (_: a: a.model) agents
       );
+
+      litellmModelIds = [
+        "skyloft-qwen3-6-35b-a3b"
+        "hyrulecastle-qwen3-6-35b-a3b"
+        "onikao-qwen3-8-flash-next"
+        "lfm3-hyrulecastle-ollama"
+        "ling3-tiny-hyrulecastle-ollama"
+        "minicpm5-2b-ollama"
+      ];
     in
     {
       imports = [ inputs.nix-openclaw.homeManagerModules.openclaw ];
@@ -131,6 +134,11 @@
               mode = "singleValue";
               path = "/run/openclaw-secrets/litellm";
             };
+            omniroute-key = {
+              source = "file";
+              mode = "singleValue";
+              path = "/run/openclaw-secrets/omniroute";
+            };
           };
           gateway = {
             mode = "local";
@@ -172,7 +180,7 @@
             ownership = "explicit";
             defaults = {
               systemAgent.agentId = "orchestrator";
-              model.primary = "litellm/${agents.orchestrator.model}";
+              model.primary = "omniroute/${agents.orchestrator.model}";
               skipBootstrap = true;
               sandbox.mode = "off";
               subagents.requireAgentId = false;
@@ -185,17 +193,25 @@
               inherit name;
               workspace = workspace name;
               agentDir = "${stateDir}/agents/${name}/agent";
-              model = "litellm/${agent.model}";
+              model = "omniroute/${agent.model}";
               skills = agent.skills;
               subagents.allowAgents = agent.allowAgents;
               tools.allow = agent.tools;
             }) agents;
           };
-          models.providers.litellm = {
-            baseUrl = "http://127.0.0.1:4000";
-            apiKey = secretRef "litellm-key";
-            api = "openai-completions";
-            models = map mkLitellmModel litellmModelIds;
+          models.providers = {
+            omniroute = {
+              baseUrl = "http://127.0.0.1:20128/v1";
+              apiKey = secretRef "omniroute-key";
+              api = "openai-completions";
+              models = map mkModel omnirouteModelIds;
+            };
+            litellm = {
+              baseUrl = "http://127.0.0.1:4000";
+              apiKey = secretRef "litellm-key";
+              api = "openai-completions";
+              models = map mkModel litellmModelIds;
+            };
           };
           tools = {
             profile = "full";

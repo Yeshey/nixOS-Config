@@ -5,49 +5,12 @@
   flake.modules.homeManager.pi-coding-agent =
     { lib, config, pkgs, ... }:
     let
-      litellmHost = "skyloft.tailb6874b.ts.net";
-      litellmPort = 4000;
-      litellmBaseUrl = "http://${litellmHost}:${toString litellmPort}/v1";
-
-      omnirouteHost = litellmHost;
+      omnirouteHost = "skyloft.tailb6874b.ts.net";
       omniroutePort = 8446;
       omnirouteBaseUrl =
         "https://${omnirouteHost}:${toString omniroutePort}/v1";
 
-      litellmModels = [
-        {
-          id = "weak-fallback-chain";
-          name = "Weak Fallback Chain (LiteLLM)";
-          reasoning = false;
-        }
-        {
-          id = "strong-fallback-chain";
-          name = "Strong Fallback Chain (LiteLLM)";
-          reasoning = false;
-        }
-        {
-          id = "lfm3-hyrulecastle-ollama";
-          name = "LFM3 (hyrulecastle)";
-          reasoning = false;
-        }
-        {
-          id = "hyrulecastle-qwen3-6-35b-a3b";
-          name = "Qwen3 6/35B A3B (hyrulecastle)";
-          reasoning = false;
-        }
-        {
-          id = "onikao-qwen3-8-flash-next";
-          name = "Qwen3 8 Flash Next (onikao)";
-          reasoning = false;
-        }
-        {
-          id = "ling3-tiny-hyrulecastle-ollama";
-          name = "Ling 3 Tiny (hyrulecastle)";
-          reasoning = false;
-        }
-      ];
-
-      defaultModel = "weak-fallback-chain";
+      defaultModel = "auto/smart";
 
       piBase = pkgs.unstable.pi-coding-agent;
 
@@ -69,16 +32,10 @@
         inputs.sops-nix.homeManagerModules.sops
       ];
 
-      sops.secrets."litellm_master_key" = { };
       sops.secrets."tavily_api_key" = { };
       sops.secrets."omniroute_api_key" = { };
 
       sops.templates."pi-auth.json".content = builtins.toJSON {
-        litellm = {
-          type = "api_key";
-          key = config.sops.placeholder."litellm_master_key";
-        };
-
         tavily = {
           type = "api_key";
           key = config.sops.placeholder."tavily_api_key";
@@ -105,7 +62,7 @@
         ];
 
         settings = {
-          defaultProvider = "litellm";
+          defaultProvider = "omniroute";
           defaultModel = defaultModel;
           defaultThinkingLevel = "medium";
           theme = "dark";
@@ -129,19 +86,6 @@
 
         models = {
           providers = {
-            litellm = {
-              baseUrl = litellmBaseUrl;
-              api = "openai-completions";
-              apiKey = "from-auth-json";
-
-              compat = {
-                supportsDeveloperRole = false;
-                supportsReasoningEffort = false;
-              };
-
-              models = litellmModels;
-            };
-
             omniroute = {
               name = "OmniRoute";
               baseUrl = omnirouteBaseUrl;

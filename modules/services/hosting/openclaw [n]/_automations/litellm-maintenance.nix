@@ -2,7 +2,7 @@
   name = "LiteLLM maintenance";
   enabled = true;
   agent = "orchestrator";
-  model = "litellm/strong-fallback-chain";
+  model = "omniroute/auto/smart";
   cron = "0 9 * * 1";
   timezone = "Europe/Lisbon";
   session = "session:litellm-maintenance";
@@ -62,11 +62,9 @@
     Use subagents when handy, for example for research, probing endpoints, 
     comparing agents through the benchmarks, etc.
 
-    Make focused model-list and fallback-chain improvements only when supported
-    by current documentation and observed API behavior. Preserve
-    strong-fallback-chain and weak-fallback-chain aliases and known working
-    fallback coverage. Know that it's acceptable for strong-fallback-chain
-    models to take a LONG time to respond, consider that when you probe them.
+    Make focused model-list improvements only when supported by current
+    documentation and observed API behavior. LiteLLM only fronts local models
+    and Google AI Studio models; fallback chains are handled by OmniRoute.
     Don't rush to remove models that don't work right now through the API, the 
     service might be saturated or down. Keep a list of tested models or even build 
     a service in your playground that tests models every couple of days which you 
@@ -77,24 +75,10 @@
     Respect Retry-After and avoid repeated retry loops.
 
     Probe at most five candidate models across the entire run, using small
-    requests within documented free quotas. Probe concrete aliases rather than
-    only fallback chains. Count a candidate as working only when response or
-    service evidence confirms it served the request. A successful fallback does
-    not prove the requested candidate works.
+    requests within documented free quotas. Count a candidate as working only
+    when response or service evidence confirms it served the request.
 
-    Test justified configuration changes using the container-rebuild skill.
-    Use modules/services/hosting/openclaw [n]/_playground/litellm-test.nix
-    to import inputs.self.modules.nixos.litellm from this checkout, bound to
-    127.0.0.1:14001 with openFirewall=false.
-
-    Run openclaw-rebuild apply once to apply the prepared test configuration.
-    Follow that request to completion before submitting another request.
-    Then verify service/API health and perform bounded real inference tests.
-    HTTP 400, authentication errors, and a loaded model catalog do not prove
-    inference works. Record status codes and sanitized errors.
     Production LiteLLM on port 4000 and OpenClaw's provider URL must stay unchanged.
-    After testing, disable any temporary LiteLLM test services you don't want to stay on.
-    Apply that cleanup through one additional rebuild. 
     If no justified changes are needed, skip rebuilds and unnecessary PRs.
 
     The rebuild helper automatically publishes only the applied _playground.
