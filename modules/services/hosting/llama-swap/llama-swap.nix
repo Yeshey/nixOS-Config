@@ -112,7 +112,7 @@ in
 
             settings = {
               healthCheckTimeout = lib.mkDefault 1800;
-              globalTTL = lib.mkDefault 900;
+              globalTTL = lib.mkDefault 14400;
               sendLoadingState = lib.mkDefault true;
               logLevel = "info";
             };

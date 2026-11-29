@@ -89,8 +89,8 @@ let
             };
             ttl = lib.mkOption {
               type = lib.types.int;
-              default = 900;
-              description = "Idle unload TTL in seconds for RustingStrata models in llama-swap (keeps KV cache warm across turns).";
+              default = 14400;
+              description = "Idle unload TTL in seconds for RustingStrata models in llama-swap (4h default keeps KV cache warm across breaks; 0 disables idle unload).";
             };
           };
 

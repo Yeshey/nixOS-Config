@@ -92,12 +92,14 @@
           packages = [
             "npm:@jmcombs/pi-tavily-search"
             "npm:pi-models-discovery"
+            "npm:pi-smart-compact"
+            "npm:pi-context-tools"
           ];
 
           compaction = {
             enabled = true;
             reserveTokens = 16384;
-            keepRecentTokens = 20000;
+            keepRecentTokens = 12000;
           };
 
           retry = {
@@ -106,52 +108,87 @@
           };
         };
 
-        models = {
-          providers = {
-            omniroute = {
-              name = "OmniRoute";
-              baseUrl = omnirouteBaseUrl;
-              api = "openai-completions";
-              apiKey = "$OMNIROUTE_API_KEY";
-              discoverModels = true;
+        models =
+          let
+            # Compact Inkling 2 Mini at ~49K (65536 - 16384) to avoid 48-effective-layer
+            # O(N^2) prefill stalls while staying well above the ~32K summarization cliff.
+            inklingLimits = {
+              contextWindow = 65536;
+              maxTokens = 16384;
             };
-            litellm = {
-              name = "LiteLLM";
-              baseUrl = litellmBaseUrl;
-              api = "openai-completions";
-              apiKey = "$LITELLM_MASTER_KEY";
-              discoverModels = true;
+            # Match hyrulecastle RustingStrata --ctx 98304 (prevents pi-models-discovery's
+            # 1M unloaded fallback from skipping compaction until server overflow).
+            hcQwenLimits = {
+              contextWindow = 98304;
+              maxTokens = 16384;
             };
-            "skyloft-ollama" = {
-              name = "Skyloft Ollama";
-              baseUrl = "${hostUrl "skyloft" ollamaPort}/v1";
-              api = "openai-completions";
-              apiKey = "ollama";
-              discoverModels = true;
+            # Cap CPU-only skyloft Qwen 3.6 to ~49K auto-compaction so prefills stay fast.
+            skyloftQwenLimits = {
+              contextWindow = 65536;
+              maxTokens = 16384;
             };
-            "hyrulecastle-ollama" = {
-              name = "Hyrulecastle Ollama";
-              baseUrl = "${hostUrl "hyrulecastle" ollamaPort}/v1";
-              api = "openai-completions";
-              apiKey = "ollama";
-              discoverModels = true;
-            };
-            "skyloft-llama-swap" = {
-              name = "Skyloft llama-swap";
-              baseUrl = "${hostUrl "skyloft" llamaSwapPort}/v1";
-              api = "openai-completions";
-              apiKey = "not-needed";
-              discoverModels = true;
-            };
-            "hc-llama-swap" = {
-              name = "Hyrulecastle llama-swap";
-              baseUrl = "${hostUrl "hyrulecastle" llamaSwapPort}/v1";
-              api = "openai-completions";
-              apiKey = "not-needed";
-              discoverModels = true;
+          in
+          {
+            providers = {
+              omniroute = {
+                name = "OmniRoute";
+                baseUrl = omnirouteBaseUrl;
+                api = "openai-completions";
+                apiKey = "$OMNIROUTE_API_KEY";
+                discoverModels = true;
+              };
+              litellm = {
+                name = "LiteLLM";
+                baseUrl = litellmBaseUrl;
+                api = "openai-completions";
+                apiKey = "$LITELLM_MASTER_KEY";
+                discoverModels = true;
+              };
+              "skyloft-ollama" = {
+                name = "Skyloft Ollama";
+                baseUrl = "${hostUrl "skyloft" ollamaPort}/v1";
+                api = "openai-completions";
+                apiKey = "ollama";
+                discoverModels = true;
+              };
+              "hyrulecastle-ollama" = {
+                name = "Hyrulecastle Ollama";
+                baseUrl = "${hostUrl "hyrulecastle" ollamaPort}/v1";
+                api = "openai-completions";
+                apiKey = "ollama";
+                discoverModels = true;
+              };
+              "skyloft-llama-swap" = {
+                name = "Skyloft llama-swap";
+                baseUrl = "${hostUrl "skyloft" llamaSwapPort}/v1";
+                api = "openai-completions";
+                apiKey = "not-needed";
+                discoverModels = true;
+                modelOverrides = {
+                  "llama-cpp/qwen3.6-35b-a3b-iq2" = skyloftQwenLimits;
+                  "llama-cpp/qwen3.6-35b-a3b-q2" = skyloftQwenLimits;
+                  "qwen3-6-35b-a3b" = skyloftQwenLimits;
+                };
+              };
+              "hc-llama-swap" = {
+                name = "Hyrulecastle llama-swap";
+                baseUrl = "${hostUrl "hyrulecastle" llamaSwapPort}/v1";
+                api = "openai-completions";
+                apiKey = "not-needed";
+                discoverModels = true;
+                modelOverrides = {
+                  "rustingstrata/inkling-2-mini-iq3" = inklingLimits;
+                  "rustingstrata/inkling-2-mini-iq2" = inklingLimits;
+                  "llama-cpp/inkling-2-mini-iq3" = inklingLimits;
+                  "llama-cpp/inkling-2-mini-q2" = inklingLimits;
+                  "inkling-2-mini" = inklingLimits;
+                  "rustingstrata/qwen3.6-35b-a3b-q2" = hcQwenLimits;
+                  "rustingstrata/qwen3.6-35b-a3b-iq2" = hcQwenLimits;
+                  "qwen3-6-35b-a3b" = hcQwenLimits;
+                };
+              };
             };
           };
-        };
 
         context = ''
           # Pi Coding Agent — Global Context
@@ -162,6 +199,14 @@
 
           When interacting with local services, prefer Tailscale
           hostnames (`*.tailb6874b.ts.net`) over `localhost`.
+
+          ## Context Management
+
+          - Use `context_info` and `compact_context` proactively at clean
+            subtask boundaries (e.g., after exploration/planning and before
+            implementation) rather than waiting for mid-edit auto-compaction.
+          - Put durable invariants and "do not touch" constraints in the
+            project's `AGENTS.md` so they survive compaction verbatim.
         '';
       };
     };
