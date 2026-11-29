@@ -42,21 +42,12 @@
         id = "value";
       };
 
-      localCtx = {
-        "minicpm5-2b-ollama" = 32768;
-        "lfm3-hyrulecastle-ollama" = 150528;
-        "ling3-tiny-hyrulecastle-ollama" = 131072;
-        "skyloft-qwen3-6-35b-a3b" = 131072;
-        "hyrulecastle-qwen3-6-35b-a3b" = 98304;
-        "onikao-qwen3-8-flash-next" = 32768;
-      };
-
       mkModel = id: {
         inherit id;
         name = id;
         reasoning = false;
         input = [ "text" ];
-        contextWindow = localCtx.${id} or 128000;
+        contextWindow = 128000;
         maxTokens = 8192;
       };
 
@@ -68,13 +59,17 @@
         ++ lib.mapAttrsToList (_: a: a.model) agents
       );
 
+      # LiteLLM fronts Google AI Studio (Gemini / Gemma) with RPM/TPM rate limits.
       litellmModelIds = [
-        "skyloft-qwen3-6-35b-a3b"
-        "hyrulecastle-qwen3-6-35b-a3b"
-        "onikao-qwen3-8-flash-next"
-        "lfm3-hyrulecastle-ollama"
-        "ling3-tiny-hyrulecastle-ollama"
-        "minicpm5-2b-ollama"
+        "gemini-3.8-flash"
+        "gemini-3.7-flash"
+        "gemini-3.6-flash"
+        "gemini-3.5-flash"
+        "gemini-3.5-flash-lite"
+        "gemini-3.1-flash-lite"
+        "gemini-3-flash"
+        "gemma-4-31b"
+        "gemma-4-26b"
       ];
     in
     {
@@ -172,6 +167,7 @@
             entries = {
               browser.enabled = true;
               litellm.enabled = true;
+              ollama.enabled = true;
               "memory-core".config.dreaming.enabled = false;
             };
           };
@@ -211,6 +207,104 @@
               apiKey = secretRef "litellm-key";
               api = "openai-completions";
               models = map mkModel litellmModelIds;
+            };
+            # Direct native Ollama on skyloft (auto-discovers other installed models too).
+            ollama = {
+              baseUrl = "http://127.0.0.1:11434";
+              apiKey = "ollama-local";
+              api = "ollama";
+              timeoutSeconds = 300;
+              models = [
+                {
+                  id = "openbmb/minicpm5-2b:latest";
+                  name = "openbmb/minicpm5-2b:latest";
+                  reasoning = false;
+                  input = [ "text" ];
+                  contextWindow = 32768;
+                  maxTokens = 8192;
+                  params.num_ctx = 32768;
+                }
+              ];
+            };
+            # Direct native Ollama on hyrulecastle over Tailscale.
+            "ollama-hyrulecastle" = {
+              baseUrl = "http://hyrulecastle.tailb6874b.ts.net:11434";
+              apiKey = "ollama-local";
+              api = "ollama";
+              timeoutSeconds = 300;
+              models = [
+                {
+                  id = "lfm3:latest";
+                  name = "lfm3:latest";
+                  reasoning = false;
+                  input = [ "text" ];
+                  contextWindow = 150528;
+                  maxTokens = 14336;
+                  params.num_ctx = 150528;
+                }
+                {
+                  id = "AntLing/Ling-3.0-tiny:q8_0";
+                  name = "AntLing/Ling-3.0-tiny:q8_0";
+                  reasoning = false;
+                  input = [ "text" ];
+                  contextWindow = 131072;
+                  maxTokens = 14336;
+                  params = {
+                    num_ctx = 131072;
+                    temperature = 1.0;
+                    top_p = 0.95;
+                    top_k = 20;
+                  };
+                }
+                {
+                  id = "openbmb/minicpm5-2b:latest";
+                  name = "openbmb/minicpm5-2b:latest";
+                  reasoning = false;
+                  input = [ "text" ];
+                  contextWindow = 32768;
+                  maxTokens = 8192;
+                  params.num_ctx = 32768;
+                }
+              ];
+            };
+            # Direct llama-swap OpenAI-compatible endpoints (stable aliases).
+            "llama-swap-skyloft" = {
+              baseUrl = "http://127.0.0.1:9090/v1";
+              apiKey = "not-needed";
+              api = "openai-completions";
+              models = [
+                {
+                  id = "qwen3-6-35b-a3b";
+                  name = "skyloft · Qwen 3.6 35B-A3B";
+                  reasoning = false;
+                  input = [ "text" ];
+                  contextWindow = 131072;
+                  maxTokens = 8192;
+                }
+              ];
+            };
+            "llama-swap-hyrulecastle" = {
+              baseUrl = "http://hyrulecastle.tailb6874b.ts.net:9090/v1";
+              apiKey = "not-needed";
+              api = "openai-completions";
+              models = [
+                {
+                  id = "qwen3-6-35b-a3b";
+                  name = "hyrulecastle · Qwen 3.6 35B-A3B";
+                  reasoning = false;
+                  input = [ "text" ];
+                  contextWindow = 98304;
+                  maxTokens = 8192;
+                }
+                {
+                  id = "inkling-2-mini";
+                  name = "hyrulecastle · Inkling 2 Mini";
+                  reasoning = false;
+                  input = [ "text" ];
+                  contextWindow = 131072;
+                  maxTokens = 8192;
+                }
+              ];
             };
           };
           tools = {

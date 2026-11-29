@@ -1,22 +1,12 @@
 # LiteLLM
 
-Lightweight OpenAI-compatible gateway for local models (`llama-swap` and Ollama) and Google AI Studio (Gemini / Gemma).
+Lightweight OpenAI-compatible gateway for Google AI Studio (Gemini / Gemma) models with RPM/TPM rate-limit enforcement.
 
 - Endpoint: `http://127.0.0.1:4000/v1` (bound on `0.0.0.0:4000`)
+- Local models (`llama-swap` on `:9090` and Ollama on `:11434`) are consumed directly by Open WebUI and OpenClaw.
 - Fallback chains and external multi-provider routing are handled by OmniRoute (`modules/services/hosting/omniroute [N]/omniroute.nix`).
 
 ## Configured models
-
-### Local
-
-| Alias | Backend | Host |
-|---|---|---|
-| `skyloft-qwen3-6-35b-a3b` | llama-swap (`:9090`) | `127.0.0.1` |
-| `hyrulecastle-qwen3-6-35b-a3b` | llama-swap (`:9090`) | `hyrulecastle` |
-| `onikao-qwen3-8-flash-next` | llama-swap (`:9090`) | `onikao` |
-| `lfm3-hyrulecastle-ollama` | Ollama (`:11434`) | `hyrulecastle` |
-| `ling3-tiny-hyrulecastle-ollama` | Ollama (`:11434`) | `hyrulecastle` |
-| `minicpm5-2b-ollama` | Ollama (`:11434`) | `hyrulecastle` |
 
 ### Google AI Studio
 

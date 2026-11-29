@@ -29,8 +29,6 @@
       users.groups.litellm = { };
 
       systemd.services.litellm = {
-        after = [ "llama-swap.service" ];
-        wants = [ "llama-swap.service" ];
         unitConfig.RequiresMountsFor = config.sops.templates."litellm.env".path;
         startLimitIntervalSec = 120;
         startLimitBurst = 10;
@@ -53,66 +51,6 @@
 
         settings = {
           model_list = [
-            # ---- Local models (llama-swap / Ollama) ----
-            {
-              model_name = "skyloft-qwen3-6-35b-a3b";
-              litellm_params = {
-                model = "openai/qwen3-6-35b-a3b"; # must match the llama-swap key
-                api_base = "http://127.0.0.1:9090/v1";
-                api_key = "not-needed";
-              };
-            }
-            {
-              model_name = "hyrulecastle-qwen3-6-35b-a3b";
-              litellm_params = {
-                model = "openai/qwen3-6-35b-a3b";
-                api_base = "http://hyrulecastle.tailb6874b.ts.net:9090/v1";
-                api_key = "not-needed";
-              };
-            }
-            {
-              model_name = "onikao-qwen3-8-flash-next";
-              litellm_params = {
-                model = "openai/qwen3-8-flash-next";
-                api_base = "http://onikao.tailb6874b.ts.net:9090/v1";
-                api_key = "not-needed";
-                timeout = 600;
-                stream_timeout = 600;
-                num_retries = 2;
-              };
-            }
-            {
-              model_name = "lfm3-hyrulecastle-ollama";
-              litellm_params = {
-                model = "ollama_chat/lfm3:latest";
-                api_base = "http://hyrulecastle.tailb6874b.ts.net:11434";
-                max_tokens = 14336;
-                extra_body.options.num_ctx = 150528;
-              };
-            }
-            {
-              model_name = "ling3-tiny-hyrulecastle-ollama";
-              litellm_params = {
-                model = "ollama_chat/AntLing/Ling-3.0-tiny:q8_0";
-                api_base = "http://hyrulecastle.tailb6874b.ts.net:11434";
-                max_tokens = 14336;
-                extra_body.options = {
-                  num_ctx = 131072;
-                  temperature = 1.0;
-                  top_p = 0.95;
-                  top_k = 20;
-                };
-              };
-            }
-            {
-              model_name = "minicpm5-2b-ollama";
-              litellm_params = {
-                model = "ollama_chat/openbmb/minicpm5-2b";
-                api_base = "http://hyrulecastle.tailb6874b.ts.net:11434";
-                extra_body.options.num_ctx = 32768;
-              };
-            }
-
             # ---- Google AI Studio free tier ----
             # rpm/tpm set just under provider limits to avoid tripping them.
             (mkGemini "gemini-3.8-flash"      "gemini-3.8-flash"        4  225000)

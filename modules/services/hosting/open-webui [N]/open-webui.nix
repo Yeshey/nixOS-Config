@@ -7,8 +7,41 @@
       searxPort = 5564;
       litellmPort = 4000; # must match modules/services/hosting/litellm [N]/litellm.nix
       omnirouteLocalPort = 8446; # must match modules/services/hosting/omniroute [N]/omniroute.nix
-      localOllama = "http://localhost:11434";
-      hyrulecastleOllama = "http://hyrulecastle.tailb6874b.ts.net:11434";
+      ollamaPort = 11434;
+      llamaSwapPort = 9090;
+      hostName = config.networking.hostName;
+
+      hostUrl = host: p:
+        if hostName == host then
+          "http://127.0.0.1:${toString p}"
+        else
+          "http://${host}.tailb6874b.ts.net:${toString p}";
+
+      ollamaEndpoints = [
+        { url = hostUrl "skyloft" ollamaPort; prefix = "skyloft-ollama/"; }
+        { url = hostUrl "hyrulecastle" ollamaPort; prefix = "hyrulecastle-ollama/"; }
+      ];
+
+      openaiEndpoints = [
+        { url = "http://localhost:${toString litellmPort}/v1"; key = config.sops.placeholder."litellm_master_key"; prefix = "mylitellmAPI/"; }
+        { url = "https://integrate.api.nvidia.com/v1"; key = config.sops.placeholder."nvidia_nim_api_key"; prefix = "nvidiaAPI/"; }
+        { url = "https://openrouter.ai/api/v1"; key = config.sops.placeholder."openrouter"; prefix = "openrouterAPI/"; }
+        { url = "https://opencode.ai/zen/v1"; key = config.sops.placeholder."opencode_key"; prefix = "opencodeAPI/"; }
+        { url = "https://api.groq.com/openai/v1"; key = config.sops.placeholder."groq_api_key"; prefix = "groqAPI/"; }
+        { url = "https://ai-gateway.vercel.sh/v1"; key = config.sops.placeholder."vercel_key"; prefix = "vercelAPI/"; }
+        { url = "https://api.cerebras.ai/v1"; key = config.sops.placeholder."cerebras_key"; prefix = "cerebrasAPI/"; }
+        { url = "https://api.iaedu.pt/agent-chat//api/v1/agent/cmor5objoex9gfp01vm7p95jh/stream"; key = config.sops.placeholder."iaedu_api_key"; prefix = "iaeduAPI/"; }
+        { url = "https://skyloft.tailb6874b.ts.net:${toString omnirouteLocalPort}/v1"; key = config.sops.placeholder."omniroute_api_key"; prefix = "omnirouteAPI/"; }
+        { url = "${hostUrl "skyloft" llamaSwapPort}/v1"; key = "not-needed"; prefix = "skyloft-llama-swap/"; }
+        { url = "${hostUrl "hyrulecastle" llamaSwapPort}/v1"; key = "not-needed"; prefix = "hc-llama-swap/"; }
+      ];
+
+      mkApiConfigs = endpoints:
+        builtins.toJSON (
+          lib.listToAttrs (
+            lib.imap0 (i: e: lib.nameValuePair (toString i) { prefix_id = e.prefix; }) endpoints
+          )
+        );
     in
     {
       imports = [
@@ -32,7 +65,7 @@
 
       sops.templates."open-webui.env" = {
         content = ''
-          OPENAI_API_KEYS=${config.sops.placeholder."litellm_master_key"};${config.sops.placeholder."nvidia_nim_api_key"};${config.sops.placeholder."openrouter"};${config.sops.placeholder."opencode_key"};${config.sops.placeholder."groq_api_key"};${config.sops.placeholder."vercel_key"};${config.sops.placeholder."cerebras_key"};${config.sops.placeholder."iaedu_api_key"};${config.sops.placeholder."omniroute_api_key"}
+          OPENAI_API_KEYS=${lib.concatMapStringsSep ";" (e: e.key) openaiEndpoints}
           MOLTBOOK_API_KEY=${config.sops.placeholder."moltbook_api_key"}
         '';
         restartUnits = [ "open-webui.service" ];
@@ -83,13 +116,13 @@
           ENABLE_CALENDAR    = "False";
           ENABLE_NOTES       = "False";
 
-          # Two Ollama backends: local (skyloft) and remote (hyrulecastle, via Tailscale).
+          # Host-aware Ollama backends: loopback on the current host, Tailscale for peers.
           # DEFAULT_MODEL_PARAMS = ''{"num_ctx": 32768}'';
-          OLLAMA_BASE_URLS = "${localOllama};${hyrulecastleOllama}";
-          OLLAMA_API_CONFIGS = ''{"0": {"prefix_id": "local-ollama/"}, "1": {"prefix_id": "hyrulecastle-ollama/"}}'';
+          OLLAMA_BASE_URLS = lib.concatMapStringsSep ";" (e: e.url) ollamaEndpoints;
+          OLLAMA_API_CONFIGS = mkApiConfigs ollamaEndpoints;
 
-          OPENAI_API_BASE_URLS = "http://localhost:${toString litellmPort}/v1;https://integrate.api.nvidia.com/v1;https://openrouter.ai/api/v1;https://opencode.ai/zen/v1;https://api.groq.com/openai/v1;https://ai-gateway.vercel.sh/v1;https://api.cerebras.ai/v1;https://api.iaedu.pt/agent-chat//api/v1/agent/cmor5objoex9gfp01vm7p95jh/stream;https://skyloft.tailb6874b.ts.net:${toString omnirouteLocalPort}/v1";
-          OPENAI_API_CONFIGS = ''{"0": {"prefix_id": "mylitellmAPI/"}, "1": {"prefix_id": "nvidiaAPI/"}, "2": {"prefix_id": "openrouterAPI/"}, "3": {"prefix_id": "opencodeAPI/"}, "4": {"prefix_id": "groqAPI/"}, "5": {"prefix_id": "vercelAPI/"}, "6": {"prefix_id": "cerebrasAPI/"}, "7": {"prefix_id": "iaeduAPI/"}, "8": {"prefix_id": "omnirouteAPI/"}}'';
+          OPENAI_API_BASE_URLS = lib.concatMapStringsSep ";" (e: e.url) openaiEndpoints;
+          OPENAI_API_CONFIGS = mkApiConfigs openaiEndpoints;
 
           WEBUI_AUTH = "False";
         };
