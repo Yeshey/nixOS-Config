@@ -14,7 +14,8 @@
       # UD-IQ2_XXS (8.49 GB / 7.90 GiB) has zero MXFP4 tensors (unlike UD-Q2_K_XL which has 1 MXFP4
       # tensor unsupported by RustingStrata) and fits comfortably in 16 GB RAM + 6 GB VRAM.
       modelUrl = "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/main/Mainline_Support/Inkling-2-Mini-UD-IQ2_XXS.gguf_file";
-      rustingstrataPkg = config.services.llama-swap-engines.rustingstrata.package;
+      rustingstrataCfg = config.services.llama-swap-engines.rustingstrata;
+      rustingstrataPkg = rustingstrataCfg.package;
 
       startScript = pkgs.writeShellScript "llama-swap-start-rustingstrata-inkling-2-mini-iq2" ''
         set -euo pipefail
@@ -35,7 +36,7 @@
           --ctx 131072 \
           --kv q4 \
           --vram-margin 384 \
-          --ram-margin 2048 \
+          --ram-margin ${toString rustingstrataCfg.ramMargin} ${lib.optionalString (rustingstrataCfg.threads != null) "--threads ${toString rustingstrataCfg.threads} "}\
           --cache-ram 0 \
           --mmproj none \
           --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
@@ -51,7 +52,7 @@
         proxy = "http://127.0.0.1:\${PORT}";
         checkEndpoint = "/health";
         cmd = "${startScript} \${PORT}";
-        ttl = 300;
+        ttl = rustingstrataCfg.ttl;
         env = [
           # Bump <8 GB GPU weight share from 0.6 -> 0.75 (~4.3 GiB on 6 GB RTX 2060) to preload
           # 11/12 core loop layers while keeping ~1.4 GiB free for dynamic q4 KV + staging.

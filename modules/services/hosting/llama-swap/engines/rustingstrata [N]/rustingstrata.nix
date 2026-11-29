@@ -77,6 +77,21 @@ let
                 ];
               description = "Extra Host header names accepted by RustingStrata via STRATA_ALLOWED_HOSTS when reached through llama-swap over Tailscale/LAN.";
             };
+            ramMargin = lib.mkOption {
+              type = lib.types.int;
+              default = 2560;
+              description = "Host RAM left free for the OS in MB (--ram-margin).";
+            };
+            threads = lib.mkOption {
+              type = lib.types.nullOr lib.types.int;
+              default = null;
+              description = "Optional CPU thread cap for expert work (--threads). Null lets RustingStrata auto-select.";
+            };
+            ttl = lib.mkOption {
+              type = lib.types.int;
+              default = 900;
+              description = "Idle unload TTL in seconds for RustingStrata models in llama-swap (keeps KV cache warm across turns).";
+            };
           };
 
           config = {

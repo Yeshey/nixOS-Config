@@ -16,7 +16,8 @@
       # TurboQuant 4-bit KV (~540 MB per 96K slot × 2 slots = ~1.08 GB on 10 attention layers).
       # Note: --parallel > 1 disables --mtp drafting; switch back to --mtp 1 for max single-stream speed.
       modelUrl = "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-MTP-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-Q2_K_XL.gguf";
-      rustingstrataPkg = config.services.llama-swap-engines.rustingstrata.package;
+      rustingstrataCfg = config.services.llama-swap-engines.rustingstrata;
+      rustingstrataPkg = rustingstrataCfg.package;
 
       startScript = pkgs.writeShellScript "llama-swap-start-rustingstrata-qwen-3-6-q2" ''
         set -euo pipefail
@@ -38,7 +39,7 @@
           --parallel 2 \
           --kv turbo4 \
           --vram-margin 384 \
-          --ram-margin 2048 \
+          --ram-margin ${toString rustingstrataCfg.ramMargin} ${lib.optionalString (rustingstrataCfg.threads != null) "--threads ${toString rustingstrataCfg.threads} "}\
           --cache-ram 0 \
           --mmproj none \
           --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0.0
@@ -54,7 +55,7 @@
         proxy = "http://127.0.0.1:\${PORT}";
         checkEndpoint = "/health";
         cmd = "${startScript} \${PORT}";
-        ttl = 300;
+        ttl = rustingstrataCfg.ttl;
         metadata = {
           engine = "rustingstrata";
           quant = "UD-Q2_K_XL";

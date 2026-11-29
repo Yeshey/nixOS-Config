@@ -14,7 +14,8 @@
       # Compact UD-IQ2_XXS (10.76 GB / 10.02 GiB) — 1.81 GB smaller than MTP UD-Q2_K_XL
       # for tighter 16 GB RAM hosts where keeping all cold experts in page cache matters.
       modelUrl = "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf";
-      rustingstrataPkg = config.services.llama-swap-engines.rustingstrata.package;
+      rustingstrataCfg = config.services.llama-swap-engines.rustingstrata;
+      rustingstrataPkg = rustingstrataCfg.package;
 
       startScript = pkgs.writeShellScript "llama-swap-start-rustingstrata-qwen-3-6-iq2" ''
         set -euo pipefail
@@ -36,7 +37,7 @@
           --parallel 2 \
           --kv turbo4 \
           --vram-margin 384 \
-          --ram-margin 2048 \
+          --ram-margin ${toString rustingstrataCfg.ramMargin} ${lib.optionalString (rustingstrataCfg.threads != null) "--threads ${toString rustingstrataCfg.threads} "}\
           --cache-ram 0 \
           --mmproj none \
           --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0.0
@@ -51,7 +52,7 @@
         proxy = "http://127.0.0.1:\${PORT}";
         checkEndpoint = "/health";
         cmd = "${startScript} \${PORT}";
-        ttl = 300;
+        ttl = rustingstrataCfg.ttl;
         metadata = {
           engine = "rustingstrata";
           quant = "UD-IQ2_XXS";

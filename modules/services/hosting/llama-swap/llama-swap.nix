@@ -112,7 +112,7 @@ in
 
             settings = {
               healthCheckTimeout = lib.mkDefault 1800;
-              globalTTL = lib.mkDefault 300;
+              globalTTL = lib.mkDefault 900;
               sendLoadingState = lib.mkDefault true;
               logLevel = "info";
             };
@@ -136,6 +136,12 @@ in
               StateDirectory = "llama-swap";
               CacheDirectory = lib.mkForce "llama-swap";
               TimeoutStartSec = lib.mkDefault "10min";
+              # Let models use 100% of idle CPU/IO, while ensuring the desktop
+              # compositor and user apps always preempt inference and survive OOM.
+              Nice = lib.mkDefault 10;
+              IOSchedulingClass = lib.mkDefault "best-effort";
+              IOSchedulingPriority = lib.mkDefault 6;
+              OOMScoreAdjust = lib.mkDefault 500;
             }
             // lib.optionalAttrs hasBtrfs {
               ExecStartPre = [ "+${ensureUncompressed}" ];

@@ -12,7 +12,8 @@
       modelId = "rustingstrata/inkling-2-mini-iq3";
       modelPath = "${ls.modelDir}/Inkling-2-Mini-UD-IQ3_XXS.gguf";
       modelUrl = "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/main/Mainline_Support/Inkling-2-Mini-UD-IQ3_XXS.gguf_file";
-      rustingstrataPkg = config.services.llama-swap-engines.rustingstrata.package;
+      rustingstrataCfg = config.services.llama-swap-engines.rustingstrata;
+      rustingstrataPkg = rustingstrataCfg.package;
 
       startScript = pkgs.writeShellScript "llama-swap-start-rustingstrata-inkling-2-mini-iq3" ''
         set -euo pipefail
@@ -33,7 +34,7 @@
           --ctx 131072 \
           --kv q4 \
           --vram-margin 384 \
-          --ram-margin 2048 \
+          --ram-margin ${toString rustingstrataCfg.ramMargin} ${lib.optionalString (rustingstrataCfg.threads != null) "--threads ${toString rustingstrataCfg.threads} "}\
           --cache-ram 0 \
           --mmproj none \
           --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
@@ -48,7 +49,7 @@
         proxy = "http://127.0.0.1:\${PORT}";
         checkEndpoint = "/health";
         cmd = "${startScript} \${PORT}";
-        ttl = 300;
+        ttl = rustingstrataCfg.ttl;
         env = [
           "STRATA_DS_GPU_FRACTION=0.75,0.9"
         ];
