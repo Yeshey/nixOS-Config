@@ -32,7 +32,8 @@
       t3code
       omniroute
       # openhands
-      llama-swap-qwen-3-6
+      llama-cpp-qwen-3-6-iq2 # Prefill 10.65 tok/s Decode 6.76 tok/s
+      # llama-cpp-qwen-3-6-q2 # (change to this one for coding) Prefill 12.58 tok/s Decode 4.76 tok/s
       tailscale-skyloft
       forgejo
       openclaw
