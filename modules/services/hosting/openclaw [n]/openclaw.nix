@@ -300,7 +300,7 @@
                   id = "inkling-2-mini";
                   name = "hyrulecastle · Inkling 2 Mini";
                   reasoning = false;
-                  input = [ "text" ];
+                  input = [ "text" "image" ];
                   contextWindow = 131072;
                   maxTokens = 8192;
                 }

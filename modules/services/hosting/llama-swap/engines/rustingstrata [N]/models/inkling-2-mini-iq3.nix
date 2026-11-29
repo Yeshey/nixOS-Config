@@ -15,6 +15,8 @@
       modelId = "rustingstrata/inkling-2-mini-iq3";
       modelPath = "${ls.modelDir}/Inkling-2-Mini-UD-IQ3_XXS.gguf";
       modelUrl = "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/main/Mainline_Support/Inkling-2-Mini-UD-IQ3_XXS.gguf_file";
+      mmprojPath = "${ls.modelDir}/Inkling-2-Mini-mmproj-F16.gguf";
+      mmprojUrl = "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/main/mmproj-F16.gguf";
       rustingstrataCfg = config.services.llama-swap-engines.rustingstrata;
       rustingstrataPkg = rustingstrataCfg.package;
 
@@ -29,6 +31,13 @@
           label = "Inkling 2 Mini (Mainline_Support UD-IQ3_XXS, 11.66 GB)";
         }}
 
+        ${ls.mkEnsureFile {
+          inherit pkgs lib;
+          path = mmprojPath;
+          url = mmprojUrl;
+          label = "Inkling 2 Mini vision projector (mmproj-F16, 639 MB)";
+        }}
+
         exec ${lib.getExe rustingstrataPkg} serve \
           --model ${lib.escapeShellArg modelPath} \
           --alias ${lib.escapeShellArg modelId} \
@@ -39,7 +48,7 @@
           --vram-margin 384 \
           --ram-margin ${toString rustingstrataCfg.ramMargin} ${lib.optionalString (rustingstrataCfg.threads != null) "--threads ${toString rustingstrataCfg.threads} "}\
           --cache-ram 0 \
-          --mmproj none \
+          --mmproj ${lib.escapeShellArg mmprojPath} \
           --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
       '';
     in
@@ -61,6 +70,7 @@
           engine = "rustingstrata";
           quant = "UD-IQ3_XXS";
           loops = 3;
+          vision = true;
         };
       };
     };
