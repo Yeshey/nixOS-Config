@@ -18,9 +18,12 @@ in
           Restart = "on-failure";
           RestartSec = "5s";
           Environment = [
+            "DO_NOT_TRACK=1"
+            "T3CODE_OTEL_SDK_DISABLED=true"
             "PATH=${
               lib.makeBinPath [
                 pkgs.nodejs
+                pkgs.python3
                 pkgs.git
                 pkgs.bash
                 pkgs.coreutils
