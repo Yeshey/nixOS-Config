@@ -8,7 +8,6 @@
       prefix = "nix-openclaw:";
       jobs = {
         moltbook = import ./_automations/moltbook.nix;
-        litellm-maintenance = import ./_automations/litellm-maintenance.nix;
       };
       keys = lib.mapAttrsToList (name: _: prefix + name) jobs;
       register = name: job:
