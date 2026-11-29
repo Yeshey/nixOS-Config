@@ -33,6 +33,7 @@
           --gpu \
           --addr "127.0.0.1:$port" \
           --ctx 98304 \
+          --parallel 2 \
           --kv turbo4 \
           --vram-margin 384 \
           --ram-margin 2048 \

@@ -35,7 +35,7 @@
           --moe-cache-mib 2800 --moe-cache-cpu-share 0.85 \
           -fa on --no-op-offload \
           -ctk q4_0 -ctv q4_0 \
-          -c 32768 -ub 128 -np 1 \
+          -c 32768 -ub 128 -np 2 \
           --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0 \
           -t 6
       '';

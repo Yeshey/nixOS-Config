@@ -44,6 +44,7 @@
             host = "0.0.0.0";
             port = 9080;
             apiKeyFile = keyPath;
+            extraEngineArgs = [ "--batch" "2" ];
           };
 
           systemd.services.strata.serviceConfig = {

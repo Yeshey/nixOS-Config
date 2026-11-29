@@ -13,7 +13,8 @@
       modelPath = "${ls.modelDir}/Qwen3.6-35B-A3B-MTP-UD-Q2_K_XL.gguf";
       # Unsloth Dynamic Q2_K_XL with embedded MTP draft head (12.57 GB / 11.71 GiB).
       # Zero unsupported quant types; RustingStrata keeps hot experts in VRAM and uses
-      # TurboQuant 4-bit KV (~540 MB for 96K on 10 attention layers) + lossless --mtp 1.
+      # TurboQuant 4-bit KV (~540 MB per 96K slot × 2 slots = ~1.08 GB on 10 attention layers).
+      # Note: --parallel > 1 disables --mtp drafting; switch back to --mtp 1 for max single-stream speed.
       modelUrl = "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-MTP-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-Q2_K_XL.gguf";
       rustingstrataPkg = config.services.llama-swap-engines.rustingstrata.package;
 
@@ -34,8 +35,8 @@
           --gpu \
           --addr "127.0.0.1:$port" \
           --ctx 98304 \
+          --parallel 2 \
           --kv turbo4 \
-          --mtp 1 \
           --vram-margin 384 \
           --ram-margin 2048 \
           --cache-ram 0 \
