@@ -58,14 +58,31 @@ let
         {
           imports = [ inputs.self.modules.nixos.llama-swap ];
 
-          options.services.llama-swap-engines.rustingstrata.package = lib.mkOption {
-            type = lib.types.package;
-            default = defaultPkg;
-            description = "RustingStrata package used by llama-swap rustingstrata model modules.";
+          options.services.llama-swap-engines.rustingstrata = {
+            package = lib.mkOption {
+              type = lib.types.package;
+              default = defaultPkg;
+              description = "RustingStrata package used by llama-swap rustingstrata model modules.";
+            };
+            allowedHosts = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default =
+                let
+                  host = config.networking.hostName;
+                in
+                [
+                  host
+                  "${host}.local"
+                  "${host}.tailb6874b.ts.net"
+                ];
+              description = "Extra Host header names accepted by RustingStrata via STRATA_ALLOWED_HOSTS when reached through llama-swap over Tailscale/LAN.";
+            };
           };
 
           config = {
             environment.systemPackages = [ config.services.llama-swap-engines.rustingstrata.package ];
+            systemd.services.llama-swap.environment.STRATA_ALLOWED_HOSTS =
+              lib.concatStringsSep "," config.services.llama-swap-engines.rustingstrata.allowedHosts;
           };
         }
       )
