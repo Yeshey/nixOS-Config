@@ -10,7 +10,7 @@
         host = "0.0.0.0";
         environmentVariables = {
           OLLAMA_ORIGINS = "*";
-          OLLAMA_KEEP_ALIVE = "4h";
+          OLLAMA_KEEP_ALIVE = "15m";
           OLLAMA_FLASH_ATTENTION = "1";
           OLLAMA_KV_CACHE_TYPE = "q8_0";
           OLLAMA_NUM_PARALLEL = "2";

@@ -51,7 +51,6 @@
         proxy = "http://127.0.0.1:\${PORT}";
         checkEndpoint = "/health";
         cmd = "${startScript} \${PORT}";
-        ttl = 300;
         metadata = {
           engine = "llama-cpp";
           quant = "UD-Q2_K_XL";

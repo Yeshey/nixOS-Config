@@ -62,7 +62,6 @@
         proxy = "http://127.0.0.1:\${PORT}";
         checkEndpoint = "/health";
         cmd = "${startScript} \${PORT}";
-        ttl = rustingstrataCfg.ttl;
         env = [
           "STRATA_DS_GPU_FRACTION=0.75,0.9"
         ];
@@ -72,6 +71,9 @@
           loops = 3;
           vision = true;
         };
+      }
+      // lib.optionalAttrs (rustingstrataCfg.ttl != null) {
+        ttl = rustingstrataCfg.ttl;
       };
     };
 }

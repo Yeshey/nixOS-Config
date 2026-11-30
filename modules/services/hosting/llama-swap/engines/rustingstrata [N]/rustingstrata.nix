@@ -88,9 +88,9 @@ let
               description = "Optional CPU thread cap for expert work (--threads). Null lets RustingStrata auto-select.";
             };
             ttl = lib.mkOption {
-              type = lib.types.int;
-              default = 14400;
-              description = "Idle unload TTL in seconds for RustingStrata models in llama-swap (4h default keeps KV cache warm across breaks; 0 disables idle unload).";
+              type = lib.types.nullOr lib.types.int;
+              default = null;
+              description = "Optional idle unload TTL override in seconds for RustingStrata models in llama-swap (null inherits globalTTL).";
             };
           };
 

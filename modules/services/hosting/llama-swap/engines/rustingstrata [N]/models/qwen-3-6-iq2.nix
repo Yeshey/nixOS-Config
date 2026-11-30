@@ -55,12 +55,14 @@
         proxy = "http://127.0.0.1:\${PORT}";
         checkEndpoint = "/health";
         cmd = "${startScript} \${PORT}";
-        ttl = rustingstrataCfg.ttl;
         metadata = {
           engine = "rustingstrata";
           quant = "UD-IQ2_XXS";
           mtp = false;
         };
+      }
+      // lib.optionalAttrs (rustingstrataCfg.ttl != null) {
+        ttl = rustingstrataCfg.ttl;
       };
     };
 }

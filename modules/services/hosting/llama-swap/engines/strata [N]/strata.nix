@@ -16,7 +16,7 @@
           strataPkg = config.services.strata.package;
           keyPath = config.sops.secrets."my-strata-api-key".path;
 
-          # Loads nothing until first request; unloads after 300 s idle.
+          # Loads nothing until first request; unloads after 900 s (15 min) idle.
           serve = pkgs.writeShellScript "strata-serve-lazy" ''
             export STRATA_API_KEY="$(cat "$CREDENTIALS_DIRECTORY/apikey")"
             exec ${strataPkg}/bin/strata-serve \
@@ -25,7 +25,7 @@
               --host ${config.services.strata.host} \
               --port ${toString config.services.strata.port} \
               --lazy \
-              --idle-unload 300
+              --idle-unload 900
           '';
         in
         {

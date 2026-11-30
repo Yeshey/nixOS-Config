@@ -63,7 +63,6 @@
         proxy = "http://127.0.0.1:\${PORT}";
         checkEndpoint = "/health";
         cmd = "${startScript} \${PORT}";
-        ttl = rustingstrataCfg.ttl;
         env = [
           # Bump <8 GB GPU weight share from 0.6 -> 0.75 (~4.3 GiB on 6 GB RTX 2060) to preload
           # 11/12 core loop layers while keeping ~1.4 GiB free for dynamic q4 KV + staging.
@@ -75,6 +74,9 @@
           loops = 3;
           vision = true;
         };
+      }
+      // lib.optionalAttrs (rustingstrataCfg.ttl != null) {
+        ttl = rustingstrataCfg.ttl;
       };
     };
 }
