@@ -354,6 +354,11 @@
           tools = {
             profile = "full";
             alsoAllow = [ "message" ];
+            # Expose each agent's small allowlisted tool schemas directly instead of
+            # hiding MCP tools behind dispatch_action (whose empty-properties `args`
+            # object gets rewritten to a synthetic `reason` field and stripped to `{}`
+            # by OmniRoute's Gemini schema sanitizer).
+            toolSearch = false;
 
             web.search = {
               enabled = true;

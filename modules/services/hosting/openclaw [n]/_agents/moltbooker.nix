@@ -1,5 +1,5 @@
 {
-  model = "auto/best-chat";
+  model = "auto/chat:free";
 
   skills = [ ];
 
