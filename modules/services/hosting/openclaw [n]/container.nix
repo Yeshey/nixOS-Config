@@ -187,6 +187,12 @@
             home = "/home/openclaw";
             linger = true;
           };
+          # Activate Home Manager units before the lingering user manager boots
+          # so openclaw-gateway.service never starts from the previous generation.
+          systemd.services.home-manager-openclaw.before = [
+            "linger-users.service"
+            "user@61000.service"
+          ];
           home-manager = {
             useGlobalPkgs = true;
             useUserPackages = true;

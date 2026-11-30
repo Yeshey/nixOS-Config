@@ -71,27 +71,71 @@
         "gemma-4-31b"
         "gemma-4-26b"
       ];
+      openclawPackage = openclawPkgs.openclaw-gateway;
+
+      # OpenClaw refuses `doctor --fix` when OPENCLAW_NIX_MODE=1 even for SQLite
+      # schema upgrades required after package updates. Run it once per package
+      # store path before the gateway starts, using a temporary writable copy of
+      # openclaw.json so the Home Manager symlink is never modified.
+      migrateScript = pkgs.writeShellApplication {
+        name = "openclaw-migrate";
+        runtimeInputs = [ openclawPackage pkgs.coreutils pkgs.e2fsprogs ];
+        text = ''
+          state_dir=${lib.escapeShellArg stateDir}
+          config_path="$state_dir/openclaw.json"
+          stamp="$state_dir/.migrated-package"
+          current_pkg=${lib.escapeShellArg (toString openclawPackage)}
+
+          if [ ! -r "$config_path" ]; then
+            exit 0
+          fi
+
+          if [ -r "$stamp" ] && [ "$(cat "$stamp")" = "$current_pkg" ]; then
+            exit 0
+          fi
+
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf -- "$tmpdir"' EXIT
+          cp "$config_path" "$tmpdir/openclaw.json"
+          chmod 600 "$tmpdir/openclaw.json"
+
+          cd "$state_dir"
+          OPENCLAW_STATE_DIR="$state_dir" \
+          OPENCLAW_CONFIG_PATH="$tmpdir/openclaw.json" \
+          OPENCLAW_NIX_MODE=0 \
+          OPENCLAW_DISABLE_PERSISTED_PLUGIN_REGISTRY=1 \
+            openclaw doctor --fix --non-interactive --yes
+
+          printf '%s\n' "$current_pkg" > "$stamp.tmp"
+          mv -f "$stamp.tmp" "$stamp"
+        '';
+      };
     in
     {
       imports = [ inputs.nix-openclaw.homeManagerModules.openclaw ];
-      home.packages = with pkgs; [ gh git jq gh-token uv python3 file ];
+      home.packages = with pkgs; [ e2fsprogs gh git jq gh-token uv python3 file ];
       systemd.user.startServices = "sd-switch";
-      systemd.user.services.openclaw-gateway.Service = {
-        StandardOutput = lib.mkForce "journal";
-        StandardError = lib.mkForce "journal";
-        Restart = lib.mkForce "on-failure";
-        RestartSec = lib.mkForce "10s";
-        StartLimitIntervalSec = lib.mkForce "120";
-        StartLimitBurst = lib.mkForce "5";
+      systemd.user.services.openclaw-gateway = {
+        Unit = {
+          StartLimitIntervalSec = lib.mkForce 300;
+          StartLimitBurst = lib.mkForce 5;
+        };
+        Service = {
+          ExecStartPre = "${migrateScript}/bin/openclaw-migrate";
+          TimeoutStartSec = lib.mkForce "5min";
+          StandardOutput = lib.mkForce "journal";
+          StandardError = lib.mkForce "journal";
+          Restart = lib.mkForce "on-failure";
+          RestartSec = lib.mkForce "10s";
+        };
+        # Ensure the gateway starts with the user manager at container boot,
+        # not only when a session is opened.
+        Install.WantedBy = lib.mkForce [ "default.target" ];
       };
-      # Ensure the gateway starts with the user manager at container boot,
-      # not only when a session is opened.
-      systemd.user.services.openclaw-gateway.Install.WantedBy =
-        lib.mkForce [ "default.target" ];
 
       programs.openclaw = {
         enable = true;
-        package = openclawPkgs.openclaw-gateway;
+        package = openclawPackage;
         toolNames = [ ];
         inherit stateDir;
         workspaceDir = workspace "orchestrator";
