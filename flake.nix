@@ -93,7 +93,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     polystrata = {
-      url = "github:simplexai-labs/PolyStrata/v0.2.20-poly.8";
+      url = "github:simplexai-labs/PolyStrata";
       flake = false;
     };
     rustingstrata = {

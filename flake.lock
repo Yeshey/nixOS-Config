@@ -1606,7 +1606,6 @@
       },
       "original": {
         "owner": "simplexai-labs",
-        "ref": "v0.2.20-poly.8",
         "repo": "PolyStrata",
         "type": "github"
       }

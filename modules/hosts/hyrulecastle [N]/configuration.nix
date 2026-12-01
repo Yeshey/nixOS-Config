@@ -48,8 +48,12 @@
       nvidia = "PCI:1:0:0";
     };
 
-    # Pin PolyStrata CPU experts & elastic vision to the 6 physical cores on i7-9750H.
-    services.llama-swap-engines.polystrata.threads = 6;
+    # Pin PolyStrata CPU experts & elastic vision to the 6 physical cores on i7-9750H
+    # and compile CUDA kernels only for hyrulecastle's RTX 2060 Mobile (sm_75).
+    services.llama-swap-engines.polystrata = {
+      threads = 6;
+      cudaArchitectures = [ "75-real" ];
+    };
 
     my-scripts = {
       enable = true;

@@ -13,12 +13,29 @@ let
           ...
         }:
         let
-          cudaPackages = pkgs.unstable.cudaPackages;
+          cfg = config.services.llama-swap-engines.polystrata;
+          # Upstream recommends CUDA 13.0 (tools/nix/flake.nix: avoids 13.2.x sm_120 miscompiles).
+          cudaPackages = pkgs.cudaPackages_13_0;
+          cudaArchs = lib.concatStringsSep ";" cfg.cudaArchitectures;
+
+          # Merged CUDA 13.0 root for CMake's FindCUDAToolkit (nvcc, headers, cudart, cuBLAS, driver stub).
+          cudaRoot = pkgs.symlinkJoin {
+            name = "polystrata-cuda-root";
+            paths = [
+              cudaPackages.cuda_nvcc
+              cudaPackages.cuda_cudart
+              cudaPackages.cuda_cccl
+              cudaPackages.libcublas.dev
+              cudaPackages.libcublas.include
+              cudaPackages.libcublas.lib
+              cudaPackages.libcublas.stubs
+            ];
+          };
 
           runtimeLibs = [
             (lib.getLib cudaPackages.libcublas)
             (lib.getLib cudaPackages.cuda_cudart)
-            (lib.getLib pkgs.stdenv.cc.cc.lib)
+            (lib.getLib cudaPackages.backendStdenv.cc.cc.lib)
           ];
 
           pythonEnv = pkgs.python3.withPackages (
@@ -34,38 +51,65 @@ let
             ]
           );
 
-          defaultPkg = pkgs.stdenvNoCC.mkDerivation {
+          defaultPkg = cudaPackages.backendStdenv.mkDerivation {
             pname = "polystrata";
-            version = "0.2.20-poly.8";
+            version = inputs.polystrata.shortRev or "unstable";
 
-            src = pkgs.fetchurl {
-              url = "https://github.com/simplexai-labs/PolyStrata/releases/download/v0.2.20-poly.8/strata-poly-linux-x64-cuda13-5f7cf81219316258.tar.gz";
-              hash = "sha256-p/u0UF1qsuYdEGwXjehylvAxnA6Lflg/2wN8s9vIWBQ=";
-            };
-
-            sourceRoot = ".";
+            src = inputs.polystrata;
 
             nativeBuildInputs = [
-              pkgs.autoPatchelfHook
+              pkgs.cmake
+              pkgs.ninja
               pkgs.makeWrapper
             ];
 
-            buildInputs = runtimeLibs;
+            buildInputs = [
+              cudaPackages.cuda_cudart
+              cudaPackages.libcublas
+              cudaPackages.cuda_cccl
+            ];
 
-            # libcuda.so.1 is provided at runtime by the host NVIDIA driver in /run/opengl-driver/lib.
-            autoPatchelfIgnoreMissingDeps = [ "libcuda.so.1" ];
+            dontUseCmakeConfigure = true;
 
-            dontBuild = true;
-            dontStrip = true;
+            buildPhase = ''
+              runHook preBuild
+
+              export CUDA_HOME="${cudaRoot}"
+              export CUDAToolkit_ROOT="${cudaRoot}"
+              export CUDAHOSTCXX="${cudaPackages.backendStdenv.cc}/bin/c++"
+
+              cmake -G Ninja -S engine -B build-poly \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DSTRATA_ENABLE_CUDA=ON \
+                -DSTRATA_BUILD_TESTS=OFF \
+                -DSTRATA_NATIVE_EXPERTS=ON \
+                -DSTRATA_PORTABLE=ON \
+                -DCUDAToolkit_ROOT="${cudaRoot}" \
+                -DCMAKE_CUDA_COMPILER="${cudaRoot}/bin/nvcc" \
+                -DCMAKE_CUDA_HOST_COMPILER="${cudaPackages.backendStdenv.cc}/bin/c++" \
+                -DCMAKE_CUDA_ARCHITECTURES="${cudaArchs}"
+              cmake --build build-poly --target strata-poly -j "$NIX_BUILD_CORES"
+
+              cmake -G Ninja -S terminal/tools/vision -B build-vision \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DSTRATA_VISION_CUDA=ON \
+                -DSTRATA_PORTABLE=ON \
+                -DCUDAToolkit_ROOT="${cudaRoot}" \
+                -DCMAKE_CUDA_COMPILER="${cudaRoot}/bin/nvcc" \
+                -DCMAKE_CUDA_HOST_COMPILER="${cudaPackages.backendStdenv.cc}/bin/c++" \
+                -DCMAKE_CUDA_ARCHITECTURES="${cudaArchs}"
+              cmake --build build-vision --target strata-vision -j "$NIX_BUILD_CORES"
+
+              runHook postBuild
+            '';
 
             installPhase = ''
               runHook preInstall
 
               mkdir -p "$out/bin" "$out/share/polystrata"
-              install -m 0755 strata-poly "$out/bin/strata-poly"
-              install -m 0755 strata-vision "$out/bin/strata-vision"
-              install -m 0644 BUILD.json "$out/share/polystrata/BUILD.json"
-              cp -r ${inputs.polystrata}/terminal "$out/share/polystrata/terminal"
+              install -m 0755 build-poly/strata-poly "$out/bin/strata-poly"
+              install -m 0755 build-vision/bin/strata-vision "$out/bin/strata-vision"
+              cp -r terminal "$out/share/polystrata/terminal"
 
               cat > "$out/bin/polystrata-serve" <<EOF
               #!${pkgs.runtimeShell}
@@ -108,6 +152,11 @@ let
               type = lib.types.package;
               default = defaultPkg;
               description = "PolyStrata package used by llama-swap polystrata model modules.";
+            };
+            cudaArchitectures = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [ "75" "86" "89" "120" ];
+              description = "CUDA SM architectures passed to CMAKE_CUDA_ARCHITECTURES when compiling PolyStrata from source.";
             };
             allowedHosts = lib.mkOption {
               type = lib.types.listOf lib.types.str;
