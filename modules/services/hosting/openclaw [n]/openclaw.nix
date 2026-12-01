@@ -59,18 +59,6 @@
         ++ lib.mapAttrsToList (_: a: a.model) agents
       );
 
-      # LiteLLM fronts Google AI Studio (Gemini / Gemma) with RPM/TPM rate limits.
-      litellmModelIds = [
-        "gemini-3.8-flash"
-        "gemini-3.7-flash"
-        "gemini-3.6-flash"
-        "gemini-3.5-flash"
-        "gemini-3.5-flash-lite"
-        "gemini-3.1-flash-lite"
-        "gemini-3-flash"
-        "gemma-4-31b"
-        "gemma-4-26b"
-      ];
       openclawPackage = openclawPkgs.openclaw-gateway;
 
       # OpenClaw refuses `doctor --fix` when OPENCLAW_NIX_MODE=1 even for SQLite
@@ -168,11 +156,6 @@
               mode = "singleValue";
               path = "/run/openclaw-secrets/password";
             };
-            litellm-key = {
-              source = "file";
-              mode = "singleValue";
-              path = "/run/openclaw-secrets/litellm";
-            };
             omniroute-key = {
               source = "file";
               mode = "singleValue";
@@ -210,7 +193,6 @@
           plugins = {
             entries = {
               browser.enabled = true;
-              litellm.enabled = true;
               ollama.enabled = true;
               "memory-core".config.dreaming.enabled = false;
             };
@@ -245,12 +227,6 @@
               apiKey = secretRef "omniroute-key";
               api = "openai-completions";
               models = map mkModel omnirouteModelIds;
-            };
-            litellm = {
-              baseUrl = "http://127.0.0.1:4000";
-              apiKey = secretRef "litellm-key";
-              api = "openai-completions";
-              models = map mkModel litellmModelIds;
             };
             # Direct native Ollama on skyloft (auto-discovers other installed models too).
             ollama = {

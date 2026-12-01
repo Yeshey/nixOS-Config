@@ -68,27 +68,6 @@
         config.lib.file.mkOutOfStoreSymlink
           (toString config.sops.templates."pi-auth.json".path);
 
-      # pi-models-discovery caches provider model lists indefinitely unless the
-      # provider URL/auth/compat fingerprint changes. Prune llama-swap entries on
-      # Home Manager activation so newly added/swapped local models show up on
-      # the next `pi` startup without needing a manual `/config:model-discovery-refresh`.
-      home.activation.invalidatePiLlamaSwapDiscoveryCache =
-        lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-          cache_file="${config.home.homeDirectory}/${config.programs.pi-coding-agent.configDir}/extensions/pi-models-discovery/cache.json"
-          if [ -f "$cache_file" ]; then
-            if [ -n "''${DRY_RUN:-}" ]; then
-              echo "Would prune llama-swap providers from $cache_file"
-            else
-              tmp_file="$(${pkgs.coreutils}/bin/mktemp "${config.home.homeDirectory}/${config.programs.pi-coding-agent.configDir}/extensions/pi-models-discovery/.cache.json.XXXXXX")"
-              if ${pkgs.jq}/bin/jq 'del(.providers["hc-llama-swap"], .providers["skyloft-llama-swap"])' "$cache_file" > "$tmp_file"; then
-                ${pkgs.coreutils}/bin/mv "$tmp_file" "$cache_file"
-              else
-                ${pkgs.coreutils}/bin/rm -f "$tmp_file"
-              fi
-            fi
-          fi
-        '';
-
       programs.pi-coding-agent = {
         enable = true;
         package = piWrapped;

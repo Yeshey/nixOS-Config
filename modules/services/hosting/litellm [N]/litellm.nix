@@ -53,6 +53,7 @@
           model_list = [
             # ---- Google AI Studio free tier ----
             # rpm/tpm set just under provider limits to avoid tripping them.
+            (mkGemini "gemini-4-hydrogen"     "gemini-4-hydrogen"       4  225000)
             (mkGemini "gemini-3.8-flash"      "gemini-3.8-flash"        4  225000)
             (mkGemini "gemini-3.7-flash"      "gemini-3.7-flash"        4  225000)
             (mkGemini "gemini-3.6-flash"      "gemini-3.6-flash"        4  225000)

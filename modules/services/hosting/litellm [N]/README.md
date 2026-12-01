@@ -12,6 +12,7 @@ Lightweight OpenAI-compatible gateway for Google AI Studio (Gemini / Gemma) mode
 
 | Alias | Upstream model | RPM | TPM |
 |---|---|---:|---:|
+| `gemini-4-hydrogen` | `gemini/gemini-4-hydrogen` | 4 | 225000 |
 | `gemini-3.8-flash` | `gemini/gemini-3.8-flash` | 4 | 225000 |
 | `gemini-3.7-flash` | `gemini/gemini-3.7-flash` | 4 | 225000 |
 | `gemini-3.6-flash` | `gemini/gemini-3.6-flash` | 4 | 225000 |

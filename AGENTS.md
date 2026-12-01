@@ -32,3 +32,24 @@ NixOS / nix-darwin / Home Manager flake using the **dendritic pattern** (`flake-
 - Each engine module is keyed and exposes its package via `services.llama-swap-engines.<engine>.package` so adding a new LLM only needs a small model module importing its engine.
 - `llama-swap` tokenizes `cmd` directly (no shell); wrap multi-step launch logic in `pkgs.writeShellScript` ending with `exec` so `SIGTERM` reaches the engine cleanly.
 - Keep `MemoryDenyWriteExecute = lib.mkForce false` on `llama-swap.service` for CUDA/NVRTC JIT and Vulkan shader compilation.
+
+## Deployment (`deploy-rs`)
+
+- Remote deployment config: `modules/hosts/deploy-rs [N]/deploy.nix` (exposes app `.#deploy-rs`).
+- Configured nodes (both use `sshUser = "root"` and `remoteBuild = true`, so derivations build on the target host):
+  - `skyloft` (`143.47.53.175`, `aarch64-linux`)
+  - `onikao` (`100.74.87.65` over Tailscale, `x86_64-linux`)
+- Deploy from the flake root (replace `.#skyloft` with `.#onikao` as needed):
+  ```bash
+  nix run .#deploy-rs -- .#skyloft \
+    --auto-rollback true --magic-rollback true \
+    --confirm-timeout 180 --skip-checks
+  ```
+  - `--skip-checks` skips evaluating cross-architecture `deployChecks` on the deploying machine.
+  - `--confirm-timeout 180` gives slower remote activations enough time to reconnect before magic rollback reverts the profile.
+- Manual rollback on the target host (if SSH stays up but magic-rollback / internet does not):
+  ```bash
+  nix-env --list-generations --profile /nix/var/nix/profiles/system
+  /nix/var/nix/profiles/system-<N>-link/bin/switch-to-configuration switch
+  ```
+- For local hosts (`hyrulecastle`, `kakariko`, etc.), switch directly with `sudo nixos-rebuild switch --flake .#<host>` (or the `update` shell alias).
