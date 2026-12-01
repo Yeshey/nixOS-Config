@@ -85,6 +85,7 @@
             "npm:pi-smart-compact"
             "npm:pi-context-tools"
             "npm:pi-loop-police"
+            # "npm:pi-goal-x"
           ];
 
           compaction = {
