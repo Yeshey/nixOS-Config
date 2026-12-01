@@ -68,6 +68,27 @@
         config.lib.file.mkOutOfStoreSymlink
           (toString config.sops.templates."pi-auth.json".path);
 
+      # pi-models-discovery caches provider model lists indefinitely unless the
+      # provider URL/auth/compat fingerprint changes. Prune llama-swap entries on
+      # Home Manager activation so newly added/swapped local models show up on
+      # the next `pi` startup without needing a manual `/config:model-discovery-refresh`.
+      home.activation.invalidatePiLlamaSwapDiscoveryCache =
+        lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+          cache_file="${config.home.homeDirectory}/${config.programs.pi-coding-agent.configDir}/extensions/pi-models-discovery/cache.json"
+          if [ -f "$cache_file" ]; then
+            if [ -n "''${DRY_RUN:-}" ]; then
+              echo "Would prune llama-swap providers from $cache_file"
+            else
+              tmp_file="$(${pkgs.coreutils}/bin/mktemp "${config.home.homeDirectory}/${config.programs.pi-coding-agent.configDir}/extensions/pi-models-discovery/.cache.json.XXXXXX")"
+              if ${pkgs.jq}/bin/jq 'del(.providers["hc-llama-swap"], .providers["skyloft-llama-swap"])' "$cache_file" > "$tmp_file"; then
+                ${pkgs.coreutils}/bin/mv "$tmp_file" "$cache_file"
+              else
+                ${pkgs.coreutils}/bin/rm -f "$tmp_file"
+              fi
+            fi
+          fi
+        '';
+
       programs.pi-coding-agent = {
         enable = true;
         package = piWrapped;
@@ -94,6 +115,7 @@
             "npm:pi-models-discovery"
             "npm:pi-smart-compact"
             "npm:pi-context-tools"
+            "npm:pi-loop-police"
           ];
 
           compaction = {
@@ -177,11 +199,17 @@
                 apiKey = "not-needed";
                 discoverModels = true;
                 modelOverrides = {
+                  "polystrata/inkling-2-mini-q2" = inklingLimits;
+                  "polystrata/inkling-2-mini-iq3" = inklingLimits;
+                  "polystrata/inkling-2-mini-unbound-iq3" = inklingLimits;
                   "rustingstrata/inkling-2-mini-iq3" = inklingLimits;
                   "rustingstrata/inkling-2-mini-iq2" = inklingLimits;
+                  "rustingstrata/inkling-2-mini-q2" = inklingLimits;
                   "llama-cpp/inkling-2-mini-iq3" = inklingLimits;
                   "llama-cpp/inkling-2-mini-q2" = inklingLimits;
                   "inkling-2-mini" = inklingLimits;
+                  "inkling-2-mini-hq" = inklingLimits;
+                  "inkling-2-mini-unbound" = inklingLimits;
                   "rustingstrata/qwen3.6-35b-a3b-q2" = hcQwenLimits;
                   "rustingstrata/qwen3.6-35b-a3b-iq2" = hcQwenLimits;
                   "qwen3-6-35b-a3b" = hcQwenLimits;

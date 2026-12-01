@@ -28,7 +28,7 @@ NixOS / nix-darwin / Home Manager flake using the **dendritic pattern** (`flake-
 ## Local LLM Hosting (`llama-swap`)
 
 - Base service & shared helpers (`flake.lib.llamaSwap`): `modules/services/hosting/llama-swap/llama-swap.nix` (port `9090`, user `llama-swap`, `/var/cache/llama-swap`, `/var/lib/llama-swap`, btrfs `+m` no-compress on `models/`).
-- Engines & models live under `modules/services/hosting/llama-swap/engines/<engine> [N]/` (`llama-cpp`, `rustingstrata`, `strata`) with per-model modules in `models/*.nix` exporting `<engine>/<model>` IDs in `llama-swap`.
+- Engines & models live under `modules/services/hosting/llama-swap/engines/<engine> [N]/` (`llama-cpp`, `polystrata`, `rustingstrata`, `strata`) with per-model modules in `models/*.nix` exporting `<engine>/<model>` IDs in `llama-swap`.
 - Each engine module is keyed and exposes its package via `services.llama-swap-engines.<engine>.package` so adding a new LLM only needs a small model module importing its engine.
 - `llama-swap` tokenizes `cmd` directly (no shell); wrap multi-step launch logic in `pkgs.writeShellScript` ending with `exec` so `SIGTERM` reaches the engine cleanly.
 - Keep `MemoryDenyWriteExecute = lib.mkForce false` on `llama-swap.service` for CUDA/NVRTC JIT and Vulkan shader compilation.

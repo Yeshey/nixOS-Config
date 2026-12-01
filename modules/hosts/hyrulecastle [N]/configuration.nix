@@ -23,10 +23,14 @@
       ollama-cuda
       rustingstrata-qwen-3-6-q2 # (change to this one for coding) Prefill 94.18 tok/s Decode 16.01 tok/s
       rustingstrata-qwen-3-6-iq2 # Prefill 252.43 tok/s Decode 22.17 tok/s
-      # rustingstrata-inkling-2-mini-iq2 # Prefill 32.88 tok/s Decode 9.66 tok/s
-      rustingstrata-inkling-2-mini-iq3 # Prefill 9.57 tok/s Decode 6.89 tok/s
-      # llama-cpp-inkling-2-mini-q2 Prefill 1.45 tok/s Decode 2.24 tok/s
-      # llama-cpp-inkling-2-mini-iq3 Prefill 1.24 tok/s Decode 1.66 tok/s
+      polystrata-inkling-2-mini-q2 # GSQ-RCO Q2_K_XL (64K, 98.0%): Cold pp2810 358.1 tok/s, Decode 30.1-32.9 tok/s
+      polystrata-inkling-2-mini-iq3 # GSQ-RCO IQ3_S (64K, 99.2%): Cold pp2810 376.7 tok/s, Decode 24.9-32.7 tok/s
+      polystrata-inkling-2-mini-unbound-iq3 # Unbound v3.1 GSQ-RCO IQ3_S (64K, uncensored + Prime anti-loop)
+      # rustingstrata-inkling-2-mini-q2 # GSQ-RCO Q2_K_XL (32K): Cold pp2810 177.9 tok/s, Decode 25.0-29.5 tok/s
+      # rustingstrata-inkling-2-mini-iq2 # UD-IQ2_XXS (32K): Warm pp2048 228.3 tok/s, Decode 30.1-34.2 tok/s
+      # rustingstrata-inkling-2-mini-iq3 # GSQ-RCO IQ3_S (32K): Cold pp2810 133.4 tok/s, Decode 18.5-20.0 tok/s
+      # llama-cpp-inkling-2-mini-q2 # GSQ-RCO Q2_K_XL (11/12 loop GPU): Cold pp2048 266.6 tok/s, Decode 7.43 tok/s
+      # llama-cpp-inkling-2-mini-iq3 # GSQ-RCO IQ3_S (10/12 loop GPU, --no-op-offload): Cold pp512 6.62 tok/s, Decode 5.38 tok/s
       open-webui
 
       # hosting
@@ -40,6 +44,9 @@
       intel = "PCI:0:2:0";
       nvidia = "PCI:1:0:0";
     };
+
+    # Pin PolyStrata CPU experts & elastic vision to the 6 physical cores on i7-9750H.
+    services.llama-swap-engines.polystrata.threads = 6;
 
     my-scripts = {
       enable = true;

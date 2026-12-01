@@ -1594,6 +1594,23 @@
         "type": "github"
       }
     },
+    "polystrata": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796092712,
+        "narHash": "sha256-j2kIwQJp/kj4JxRlRPMsfd8emiPb3gtK3FmNNlDHsLs=",
+        "owner": "simplexai-labs",
+        "repo": "PolyStrata",
+        "rev": "6864a41cbb95146577f2d53c49c2542239256c46",
+        "type": "github"
+      },
+      "original": {
+        "owner": "simplexai-labs",
+        "ref": "v0.2.20-poly.8",
+        "repo": "PolyStrata",
+        "type": "github"
+      }
+    },
     "qmd": {
       "inputs": {
         "flake-utils": [
@@ -1655,6 +1672,7 @@
         "packages": "packages",
         "pkgs-by-name-for-flake-parts": "pkgs-by-name-for-flake-parts",
         "plasma-manager": "plasma-manager",
+        "polystrata": "polystrata",
         "rustingstrata": "rustingstrata",
         "sops-nix": "sops-nix",
         "strata-nix": "strata-nix"
@@ -1663,11 +1681,11 @@
     "rustingstrata": {
       "flake": false,
       "locked": {
-        "lastModified": 1795870437,
-        "narHash": "sha256-7SokSYQMWRXe2PZAkp6g5/auQUFHrqBgFRipEwD4+No=",
+        "lastModified": 1796058359,
+        "narHash": "sha256-RZEMcHc/H1uwOi0wnABpn4YmhJO0cj7cGKpjC6HzMpU=",
         "owner": "RustingStudio",
         "repo": "RustingStrata",
-        "rev": "e2d6e673b0d1fb6919c26655151620fa9813747f",
+        "rev": "a6329c4c3784f5f4c924e89357492e3bcbd63ced",
         "type": "github"
       },
       "original": {

@@ -101,6 +101,7 @@
           alsa-lib
           expat
           libdrm
+          libgbm
           mesa
           libxkbcommon
           stdenv.cc.cc.lib

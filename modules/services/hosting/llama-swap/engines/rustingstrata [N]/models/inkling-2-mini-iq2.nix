@@ -45,7 +45,7 @@
           --alias ${lib.escapeShellArg modelId} \
           --gpu \
           --addr "127.0.0.1:$port" \
-          --ctx 131072 \
+          --ctx 32768 \
           --kv q4 \
           --vram-margin 384 \
           --ram-margin ${toString rustingstrataCfg.ramMargin} ${lib.optionalString (rustingstrataCfg.threads != null) "--threads ${toString rustingstrataCfg.threads} "}\
@@ -59,19 +59,22 @@
 
       services.llama-swap.settings.models.${modelId} = {
         name = "RustingStrata · Inkling 2 Mini (UD-IQ2_XXS)";
-        description = "26.4B looped MoE (3 loops) · 8.49 GB quant sized for 16 GB RAM + 6 GB VRAM";
+        description = "26.4B looped MoE (3 loops) · 8.49 GB quant · 32K q4 KV · tuned v1.4.5+ VRAM expert pool";
         proxy = "http://127.0.0.1:\${PORT}";
         checkEndpoint = "/health";
         cmd = "${startScript} \${PORT}";
         env = [
-          # Bump <8 GB GPU weight share from 0.6 -> 0.75 (~4.3 GiB on 6 GB RTX 2060) to preload
-          # 11/12 core loop layers while keeping ~1.4 GiB free for dynamic q4 KV + staging.
-          "STRATA_DS_GPU_FRACTION=0.75,0.9"
+          # PR #138 per-expert VRAM pool: 32K ctx + 0.92 fraction + 1024 prefill tokens keeps ~1,076 experts in VRAM on 6 GB RTX 2060.
+          "STRATA_DS_GPU_FRACTION=0.92,0.92"
+          # PR #137 fast q4 KV decode kernels.
+          "STRATA_DS_FAST_KERNELS=1"
+          "STRATA_DS_PF_TOKENS=1024"
         ];
         metadata = {
           engine = "rustingstrata";
           quant = "UD-IQ2_XXS";
           loops = 3;
+          context = 32768;
           vision = true;
         };
       }

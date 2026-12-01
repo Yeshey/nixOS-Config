@@ -345,7 +345,7 @@
                   name = "hyrulecastle · Inkling 2 Mini";
                   reasoning = false;
                   input = [ "text" "image" ];
-                  contextWindow = 131072;
+                  contextWindow = 65536;
                   maxTokens = 8192;
                 }
               ];

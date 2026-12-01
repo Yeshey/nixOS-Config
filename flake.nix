@@ -92,6 +92,10 @@
       url = "github:nix-community/plasma-manager";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    polystrata = {
+      url = "github:simplexai-labs/PolyStrata/v0.2.20-poly.8";
+      flake = false;
+    };
     rustingstrata = {
       url = "github:RustingStudio/RustingStrata";
       flake = false;
