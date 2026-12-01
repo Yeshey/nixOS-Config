@@ -59,7 +59,6 @@
         openclaw_github_app_key = secret "openclaw_github_app_key";
         openclaw_artificial_analysis = secret "openclaw_artificial_analysis";
         gemini_api_key = secret "gemini_api_key";
-        litellm_master_key = secret "litellm_master_key";
         omniroute_api_key = secret "omniroute_api_key";
         openrouter = secret "openrouter";
         iaedu_api_key = secret "iaedu_api_key";
@@ -68,12 +67,6 @@
         cerebras_key = secret "cerebras_key";
         openjev_key = secret "openjev_key";
         vercel_key = secret "vercel_key";
-      };
-      sops.templates."openclaw-litellm-key" = {
-        owner = "openclaw";
-        mode = "0400";
-        content = config.sops.placeholder.litellm_master_key;
-        restartUnits = [ "container@openclaw.service" ];
       };
 
       systemd.tmpfiles.rules = [
@@ -123,7 +116,7 @@
       containers.openclaw = {
         autoStart = true;
         ephemeral = true;
-        # Keep localhost LiteLLM, Tailscale DNS, and the HTTPS proxy unchanged.
+        # Keep localhost services, Tailscale DNS, and the HTTPS proxy unchanged.
         privateNetwork = false;
         privateUsers = "no";
         specialArgs = { inherit inputs; };
@@ -135,7 +128,6 @@
           "/run/openclaw-secrets/moltbook" = ro config.sops.secrets.openclaw_moltbook_key.path;
           "/run/openclaw-secrets/tavily" = ro config.sops.secrets.openclaw_tavily_key.path;
           "/run/openclaw-secrets/telegram" = ro config.sops.secrets.telegram_openclawinator_bot.path;
-          "/run/openclaw-secrets/litellm" = ro config.sops.templates."openclaw-litellm-key".path;
           "/run/openclaw-secrets/omniroute" = ro config.sops.secrets.omniroute_api_key.path;
           # Reuse Skyloft's existing SOPS identity. Never copy this into Git.
           "/run/openclaw-secrets/sops-ssh-key" = ro "/etc/ssh/ssh_host_ed25519_key";
@@ -143,7 +135,6 @@
           "/run/openclaw-secrets/artificial-analysis" = ro config.sops.secrets.openclaw_artificial_analysis.path;
           "/run/openclaw-secrets/nvidia_nim_api_key" = ro config.sops.secrets.nvidia_nim_api_key.path;
           "/run/openclaw-secrets/gemini_api_key" = ro config.sops.secrets.gemini_api_key.path;
-          "/run/openclaw-secrets/litellm_master_key" = ro config.sops.secrets.litellm_master_key.path;
           "/run/openclaw-secrets/openrouter" = ro config.sops.secrets.openrouter.path;
           "/run/openclaw-secrets/iaedu_api_key" = ro config.sops.secrets.iaedu_api_key.path;
           "/run/openclaw-secrets/opencode_key" = ro config.sops.secrets.opencode_key.path;

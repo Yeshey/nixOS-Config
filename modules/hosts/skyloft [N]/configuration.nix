@@ -51,6 +51,8 @@
       github-desktop
     ];
 
+    services.t3code.tailscaleServePort = 8445;
+
     restic-rclone-backups.jobs.servers = {
       enable           = true;
       user             = "root";

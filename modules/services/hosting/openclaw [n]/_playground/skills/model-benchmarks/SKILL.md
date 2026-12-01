@@ -1,6 +1,6 @@
 ---
 name: model-benchmarks
-description: Fetch current model rankings from BenchLM, Artificial Analysis, NVIDIA NIM, Groq, and Vercel AI Gateway when comparing models or maintaining LiteLLM.
+description: Fetch current model rankings from BenchLM, Artificial Analysis, NVIDIA NIM, Groq, and Vercel AI Gateway when comparing models or updating routing.
 ---
 
 Use curl and jq. Read the Artificial Analysis key from

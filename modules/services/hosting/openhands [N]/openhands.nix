@@ -8,7 +8,6 @@
       openhandsDir = "${home}/.openhands";
       projectsDir = "${home}/openhands-projects";
       bolsaDataDir = "/mnt/OneDrive/ISCTE/Projects/Bolsa";
-      litellmPort = 4000;
 
       nixCmds = [
         "nix" "nix-shell" "nix-build" "nix-env" "nix-store" "nix-instantiate"
@@ -22,7 +21,6 @@
       virtualisation.oci-containers.backend = "docker";
 
       sops.secrets."github_bolsa_repo_token" = { };
-      sops.secrets."litellm_master_key" = { };
       sops.secrets."nvidia_nim_api_key" = { };
       sops.secrets."openrouter" = { };
       sops.secrets."vercel_key" = { };
@@ -33,7 +31,6 @@
       sops.templates."openhands.env" = {
         content = ''
           GITHUB_TOKEN=${config.sops.placeholder."github_bolsa_repo_token"}
-          LITELLM_MASTER_KEY=${config.sops.placeholder."litellm_master_key"}
           NVIDIA_NIM_API_KEY=${config.sops.placeholder."nvidia_nim_api_key"}
           OPENROUTER_API_KEY=${config.sops.placeholder."openrouter"}
           VERCEL_API_KEY=${config.sops.placeholder."vercel_key"}

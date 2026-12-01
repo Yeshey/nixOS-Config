@@ -44,6 +44,7 @@
 
       desktop-apps
       desktop-apps-flatpak
+      t3code-desktop
       firefox
       vscodium
       zed-editor

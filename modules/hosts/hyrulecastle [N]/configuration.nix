@@ -34,11 +34,14 @@
       open-webui
 
       # hosting
+      t3code
       # speedtest-tracker
     ];
     home-manager.sharedModules = [
       inputs.self.modules.homeManager.hyrulecastle
     ];
+
+    services.t3code.desktopClientMode = true;
 
     hardware.nvidia.prime.busIds = {
       intel = "PCI:0:2:0";

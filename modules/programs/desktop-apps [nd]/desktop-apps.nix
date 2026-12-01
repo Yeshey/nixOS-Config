@@ -29,8 +29,6 @@
           qpwgraph # change sound inputs and outputs
           resources
 
-          unstable.t3code
-
           # gaming
           prismlauncher # polymc # prismlauncher # for Minecraft
           heroic

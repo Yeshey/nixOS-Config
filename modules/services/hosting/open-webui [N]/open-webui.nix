@@ -5,7 +5,6 @@
     let
       port = 11111;
       searxPort = 5564;
-      litellmPort = 4000; # must match modules/services/hosting/litellm [N]/litellm.nix
       omnirouteLocalPort = 8446; # must match modules/services/hosting/omniroute [N]/omniroute.nix
       ollamaPort = 11434;
       llamaSwapPort = 9090;
@@ -23,7 +22,6 @@
       ];
 
       openaiEndpoints = [
-        { url = "http://localhost:${toString litellmPort}/v1"; key = config.sops.placeholder."litellm_master_key"; prefix = "mylitellmAPI/"; }
         { url = "https://integrate.api.nvidia.com/v1"; key = config.sops.placeholder."nvidia_nim_api_key"; prefix = "nvidiaAPI/"; }
         { url = "https://openrouter.ai/api/v1"; key = config.sops.placeholder."openrouter"; prefix = "openrouterAPI/"; }
         { url = "https://opencode.ai/zen/v1"; key = config.sops.placeholder."opencode_key"; prefix = "opencodeAPI/"; }
@@ -46,7 +44,6 @@
     {
       imports = [
         inputs.self.modules.nixos.ollama
-        inputs.self.modules.nixos.litellm
       ];
 
       networking.firewall.trustedInterfaces = [ "tailscale0" ];
