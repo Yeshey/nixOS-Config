@@ -58,6 +58,16 @@
         config.lib.file.mkOutOfStoreSymlink
           (toString config.sops.templates."pi-auth.json".path);
 
+      home.file."${config.programs.pi-coding-agent.configDir}/mcp.json".source =
+        (pkgs.formats.json { }).generate "pi-coding-agent-mcp.json" {
+          mcpServers = {
+            nixos = {
+              command = lib.getExe pkgs.unstable.mcp-nixos;
+              description = "Search NixOS packages, options, Home Manager, nix-darwin, and Nixpkgs versions";
+            };
+          };
+        };
+
       programs.pi-coding-agent = {
         enable = true;
         package = piWrapped;
