@@ -22,7 +22,7 @@
       ollamaPort = 11434;
       llamaSwapPort = 9090;
 
-      defaultModel = "auto/smart";
+      defaultModel = "auto/best-chat";
 
       piBase = pkgs.unstable.pi-coding-agent;
 
@@ -62,7 +62,19 @@
         (pkgs.formats.json { }).generate "pi-coding-agent-mcp.json" {
           mcpServers = {
             nixos = {
-              command = lib.getExe pkgs.unstable.mcp-nixos;
+              command = lib.getExe' pkgs.coreutils "env";
+              args = [
+                "-u"
+                "_PYTHON_SYSCONFIGDATA_NAME"
+                "-u"
+                "_PYTHON_SYSCONFIGDATA_PATH"
+                "-u"
+                "PYTHONPATH"
+                "-u"
+                "PYTHONHOME"
+                (lib.getExe pkgs.unstable.mcp-nixos)
+              ];
+              exposure = "direct";
               description = "Search NixOS packages, options, Home Manager, nix-darwin, and Nixpkgs versions";
             };
           };
