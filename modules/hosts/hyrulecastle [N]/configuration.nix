@@ -64,6 +64,15 @@
 
     boot.zswap.maxPoolPercent = 50;
 
+    # Ignore laptop lid-close events everywhere (logged in, at the GDM login screen,
+    # on battery/AC, or after waking via WoL with the lid closed) so hyrulecastle stays
+    # awake instead of suspending when the lid is shut.
+    services.logind.settings.Login = {
+      HandleLidSwitch = "ignore";
+      HandleLidSwitchExternalPower = "ignore";
+      HandleLidSwitchDocked = "ignore";
+    };
+
     # networking.firewall.enable = false;
 
     networking.hostName = "hyrulecastle";

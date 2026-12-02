@@ -64,9 +64,15 @@
 
       # Force S3 (mem/deep) only and disable systemd's fallback to s2idle (freeze),
       # which fails on this 9th-gen PCH (thermal S0ix abort) and does not match CNVW S3 WoWLAN.
+      # Also block all hibernation modes globally so nothing (UPower, desktop power managers,
+      # or systemd) can transition hyrulecastle into S4, which powers down the NIC and breaks WoWLAN.
       systemd.sleep.settings.Sleep = {
         SuspendState = "mem";
         MemorySleepMode = "deep";
+        AllowSuspend = "yes";
+        AllowHibernation = "no";
+        AllowHybridSleep = "no";
+        AllowSuspendThenHibernate = "no";
       };
 
       hardware.graphics = {
