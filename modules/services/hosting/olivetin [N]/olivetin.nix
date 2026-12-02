@@ -117,6 +117,7 @@
                     }
                     { title = "Wake {{ .CurrentEntity.name }}"; }
                     { title = "Suspend {{ .CurrentEntity.name }}"; }
+                    { title = "Reboot hyrulecastle"; }
                     { title = "Power off {{ .CurrentEntity.name }}"; }
                   ];
                 }
