@@ -49,7 +49,25 @@
       hardware.firmware = [ hdaJackRetaskFwPkg ];
       boot.extraModprobeConfig = ''
         options snd-hda-intel patch=hda-jack-retask.fw
+        # Point NVIDIA VRAM preservation (NVreg_PreserveVideoMemoryAllocations=1) to a
+        # dedicated Btrfs NOCOW (+C) directory instead of /tmp (mounted with compress-force=zstd:3),
+        # preventing CoW/zstd writeback stalls that trip the 20s kernel suspend freezer timeout.
+        options nvidia NVreg_TemporaryFilePath=/var/tmp/nvidia-suspend
       '';
+
+      # Create the NVIDIA suspend VRAM backing directory with Btrfs +C (NOCOW, which also
+      # disables compress-force=zstd:3) on every boot.
+      systemd.tmpfiles.rules = [
+        "d /var/tmp/nvidia-suspend 0755 root root -"
+        "h /var/tmp/nvidia-suspend - - - - +C"
+      ];
+
+      # Force S3 (mem/deep) only and disable systemd's fallback to s2idle (freeze),
+      # which fails on this 9th-gen PCH (thermal S0ix abort) and does not match CNVW S3 WoWLAN.
+      systemd.sleep.settings.Sleep = {
+        SuspendState = "mem";
+        MemorySleepMode = "deep";
+      };
 
       hardware.graphics = {
         enable = true;
