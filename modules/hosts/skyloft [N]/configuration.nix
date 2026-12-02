@@ -36,6 +36,7 @@
       # llama-cpp-qwen-3-6-q2 # (change to this one for coding) Prefill 12.58 tok/s Decode 4.76 tok/s
       tailscale-skyloft
       forgejo
+      olivetin
       openclaw
       # arcane
       kubo
