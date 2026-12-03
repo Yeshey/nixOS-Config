@@ -1,5 +1,5 @@
 {
-  model = "auto/best-chat";
+  model = "auto/chat";
   skills = [ "github" "model-benchmarks" "container-rebuild" ];
   allowAgents = [ "planner" "worker" "reviewer" "fixer" ];
   tools = [

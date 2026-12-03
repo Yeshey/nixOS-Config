@@ -22,7 +22,7 @@
       ollamaPort = 11434;
       llamaSwapPort = 9090;
 
-      defaultModel = "auto/best-chat";
+      defaultModel = "auto/chat";
 
       piBase = pkgs.unstable.pi-coding-agent;
 

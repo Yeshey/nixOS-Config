@@ -53,7 +53,7 @@
 
       omnirouteModelIds = lib.unique (
         [
-          "auto/best-chat"
+          "auto/chat"
           "auto/smart"
         ]
         ++ lib.mapAttrsToList (_: a: a.model) agents
