@@ -39,7 +39,7 @@
             modelPath
             "--serve"
             "--max-context"
-            "65536"
+            "131072"
             "--kv"
             "q8_0"
             # GSQ-RCO already uses calibrated attention quants; keep exact file types for zero quality loss.
@@ -53,6 +53,8 @@
             # Pin remaining ~4.5 GiB of experts in host RAM for 12.7 GB/s PCIe DMA (4x faster than file streaming).
             "--ram-experts-mib"
             "-1"
+            "--prompt-cache"
+            "2"
             "--conversation-cache-mib"
             "0"
             # Quality-safe routing: never drop tail experts.
@@ -141,7 +143,7 @@
 
       services.llama-swap.settings.models.${modelId} = {
         name = "PolyStrata · Inkling 2 Mini (GSQ-RCO Q2_K_XL)";
-        description = "26.4B looped MoE (3 loops) · 9.79 GB GSQ-RCO (98.0% quality) · 64K q8_0 KV · CPU elastic vision";
+        description = "26.4B looped MoE (3 loops) · 9.79 GB GSQ-RCO (98.0% quality) · 128K q8_0 KV · CPU elastic vision";
         inherit aliases;
         useModelName = modelId;
         proxy = "http://127.0.0.1:\${PORT}";
@@ -151,7 +153,7 @@
           engine = "polystrata";
           quant = "GSQ-RCO-Q2_K_XL";
           loops = 3;
-          context = 65536;
+          context = 131072;
           vision = true;
         };
       }

@@ -23,10 +23,10 @@
       ollama-cuda
       rustingstrata-qwen-3-6-q2 # (change to this one for coding) Prefill 94.18 tok/s Decode 16.01 tok/s
       rustingstrata-qwen-3-6-iq2 # Prefill 252.43 tok/s Decode 22.17 tok/s
-      #polystrata-inkling-2-mini-q2 # GSQ-RCO Q2_K_XL (64K, 98.0%): Cold pp2810 358.1 tok/s, Decode 30.1-32.9 tok/s
-      polystrata-inkling-2-mini-iq3 # GSQ-RCO IQ3_S (64K, 99.2%): Cold pp2810 376.7 tok/s, Decode 24.9-32.7 tok/s
-      polystrata-inkling-2-mini-unbound-iq3 # Unbound v3.1 GSQ-RCO IQ3_S (64K, uncensored + Prime anti-loop)
-      polystrata-caveling-2-mini-abliterated-iq3 # Caveling Abliterated GSQ-RCO IQ3_S (64K, reasoning-trimmed + uncensored)
+      #polystrata-inkling-2-mini-q2 # GSQ-RCO Q2_K_XL (128K, 98.0%): Cold pp2810 358.1 tok/s, Decode 30.1-32.9 tok/s
+      polystrata-inkling-2-mini-iq3 # GSQ-RCO IQ3_S (128K, 99.2%): Cold pp2810 376.7 tok/s, Decode 24.9-32.7 tok/s
+      polystrata-inkling-2-mini-unbound-iq3 # Unbound v3.1 GSQ-RCO IQ3_S (128K, uncensored + Prime anti-loop)
+      polystrata-caveling-2-mini-abliterated-iq3 # Caveling Abliterated GSQ-RCO IQ3_S (128K, reasoning-trimmed + uncensored)
       # rustingstrata-inkling-2-mini-q2 # GSQ-RCO Q2_K_XL (32K): Cold pp2810 177.9 tok/s, Decode 25.0-29.5 tok/s
       # rustingstrata-inkling-2-mini-iq2 # UD-IQ2_XXS (32K): Warm pp2048 228.3 tok/s, Decode 30.1-34.2 tok/s
       # rustingstrata-inkling-2-mini-iq3 # GSQ-RCO IQ3_S (32K): Cold pp2810 133.4 tok/s, Decode 18.5-20.0 tok/s

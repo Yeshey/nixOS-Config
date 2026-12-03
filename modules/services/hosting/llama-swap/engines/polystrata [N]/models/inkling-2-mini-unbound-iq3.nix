@@ -39,7 +39,7 @@
             modelPath
             "--serve"
             "--max-context"
-            "65536"
+            "131072"
             "--kv"
             "q8_0"
             # Requantizing attention to q5_k frees ~200 MiB VRAM on 6 GB RTX 2060 so long-context KV stays resident.
@@ -48,10 +48,12 @@
             "--loop-bf16"
             "--prompt-int8"
             "--vram-reserve-mib"
-            "512"
+            "384"
             # Pin remaining ~6.2 GiB of experts in host RAM (~5.3 GiB RAM still free on 16 GB host).
             "--ram-experts-mib"
             "-1"
+            "--prompt-cache"
+            "2"
             "--conversation-cache-mib"
             "0"
             "--tail-skip"
@@ -137,7 +139,7 @@
 
       services.llama-swap.settings.models.${modelId} = {
         name = "PolyStrata · Inkling 2 Mini Unbound v3.1 (GSQ-RCO IQ3_S)";
-        description = "26.4B looped MoE (3 loops) · Unbound v3.1 uncensored + Prime anti-loop · 11.64 GB GSQ-RCO · 64K q8_0 KV · CPU elastic vision";
+        description = "26.4B looped MoE (3 loops) · Unbound v3.1 uncensored + Prime anti-loop · 11.64 GB GSQ-RCO · 128K q8_0 KV · CPU elastic vision";
         inherit aliases;
         useModelName = modelId;
         proxy = "http://127.0.0.1:\${PORT}";
@@ -148,7 +150,7 @@
           quant = "GSQ-RCO-IQ3_S";
           variant = "unbound-v3.1";
           loops = 3;
-          context = 65536;
+          context = 131072;
           vision = true;
         };
       }

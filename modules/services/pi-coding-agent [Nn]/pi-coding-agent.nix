@@ -113,7 +113,15 @@
           compaction = {
             enabled = true;
             reserveTokens = 16384;
-            keepRecentTokens = 12000;
+            keepRecentTokens = 8000;
+          };
+
+          # Align pi-smart-compact's idle auto-trigger with Pi's ~115K compaction point
+          # on 131072-context PolyStrata models (default 80% would trigger early at ~105K),
+          # and lazy-load its own tool schemas to keep the fixed baseline smaller.
+          smartCompact = {
+            minContextPercent = 87;
+            toolLoading = "lazy";
           };
 
           retry = {
@@ -124,10 +132,15 @@
 
         models =
           let
-            # Compact Inkling 2 Mini at ~49K (65536 - 16384) to avoid 48-effective-layer
-            # O(N^2) prefill stalls while staying well above the ~32K summarization cliff.
-            inklingLimits = {
-              contextWindow = 65536;
+            # Match hyrulecastle PolyStrata --max-context 131072 (elastic VMM KV grows on demand).
+            # Compacts at ~115K (131072 - 16384 reserveTokens; smartCompact idle at 87% ≈ 114K).
+            polystrataInklingLimits = {
+              contextWindow = 131072;
+              maxTokens = 16384;
+            };
+            # Match RustingStrata (--ctx 32768) and llama.cpp (-c 32768) Inkling 2 Mini servers.
+            inkling32kLimits = {
+              contextWindow = 32768;
               maxTokens = 16384;
             };
             # Match hyrulecastle RustingStrata --ctx 98304 (prevents pi-models-discovery's
@@ -184,19 +197,19 @@
                 apiKey = "not-needed";
                 discoverModels = true;
                 modelOverrides = {
-                  "polystrata/inkling-2-mini-q2" = inklingLimits;
-                  "polystrata/inkling-2-mini-iq3" = inklingLimits;
-                  "polystrata/inkling-2-mini-unbound-iq3" = inklingLimits;
-                  "polystrata/caveling-2-mini-abliterated-iq3" = inklingLimits;
-                  "rustingstrata/inkling-2-mini-iq3" = inklingLimits;
-                  "rustingstrata/inkling-2-mini-iq2" = inklingLimits;
-                  "rustingstrata/inkling-2-mini-q2" = inklingLimits;
-                  "llama-cpp/inkling-2-mini-iq3" = inklingLimits;
-                  "llama-cpp/inkling-2-mini-q2" = inklingLimits;
-                  "inkling-2-mini" = inklingLimits;
-                  "inkling-2-mini-hq" = inklingLimits;
-                  "inkling-2-mini-unbound" = inklingLimits;
-                  "caveling-2-mini-abliterated" = inklingLimits;
+                  "polystrata/inkling-2-mini-q2" = polystrataInklingLimits;
+                  "polystrata/inkling-2-mini-iq3" = polystrataInklingLimits;
+                  "polystrata/inkling-2-mini-unbound-iq3" = polystrataInklingLimits;
+                  "polystrata/caveling-2-mini-abliterated-iq3" = polystrataInklingLimits;
+                  "rustingstrata/inkling-2-mini-iq3" = inkling32kLimits;
+                  "rustingstrata/inkling-2-mini-iq2" = inkling32kLimits;
+                  "rustingstrata/inkling-2-mini-q2" = inkling32kLimits;
+                  "llama-cpp/inkling-2-mini-iq3" = inkling32kLimits;
+                  "llama-cpp/inkling-2-mini-q2" = inkling32kLimits;
+                  "inkling-2-mini" = polystrataInklingLimits;
+                  "inkling-2-mini-hq" = polystrataInklingLimits;
+                  "inkling-2-mini-unbound" = polystrataInklingLimits;
+                  "caveling-2-mini-abliterated" = polystrataInklingLimits;
                   "rustingstrata/qwen3.6-35b-a3b-q2" = hcQwenLimits;
                   "rustingstrata/qwen3.6-35b-a3b-iq2" = hcQwenLimits;
                   "qwen3-6-35b-a3b" = hcQwenLimits;
