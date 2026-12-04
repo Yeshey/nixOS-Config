@@ -4,6 +4,8 @@
     let
       tailscaleIp = "100.95.244.52";
 
+      poweroffIcon = "<svg xmlns='http://www.w3.org/2000/svg' width='1em' height='1em' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true' style='vertical-align:middle;'><path d='M12 2v10'/><path d='M18.36 6.64a9 9 0 1 1-12.72 0'/></svg>";
+
       poweroffScript = pkgs.writeShellScript "olivetin-poweroff-hyrulecastle" ''
         set -euo pipefail
         key="''${CREDENTIALS_DIRECTORY:-}/hyrulecastle-ssh-key"
@@ -37,7 +39,7 @@
       services.olivetin.settings.actions = [
         {
           title = "Power off {{ .CurrentEntity.name }}";
-          icon = "⏻";
+          icon = poweroffIcon;
           shell = "${poweroffScript}";
           entity = "host";
           timeout = 20;
