@@ -19,12 +19,13 @@ let
     "windows-Laptop"
     "nixOS-Surface"
     "android-A70Phone"
+    "android-OP13"
     "nixOS-arm-oracle"
   ];
 in
 {
   flake.modules.nixos."${username}-syncthing" =
-    { config, ... }:
+    { config, lib, ... }:
     let
       dataPath = config.yeshey.dataStoragePath;
     in
@@ -44,6 +45,7 @@ in
             "windows-Laptop".id   = "SST7QBM-2SKF4WK-F4RUAA2-ICQ7NBB-LDI3I33-O3DEZZJ-TVXZ3DB-M7IYTAQ";
             "nixOS-Surface".id    = "SEYY5VY-KFP6VTK-RDUXRJL-DJDZAXT-2FVZHCQ-EEOEJFW-HLAVQKR-6UHBDQN";
             "android-A70Phone".id = "L4KW7LJ-3SF3G7O-O7ZQP2K-NO2EVQP-B3IQ5JI-GKG2QO5-AAT2HZ4-2ZYO2QQ";
+            "android-OP13".id = "LHOUYBA-OD2UC7L-NYM2IPF-DUEWXT4-E4ZWLJB-DB44EHU-66RAZBE-245SMQP";
             "nixOS-arm-oracle".id = "ZBHC3YL-LFFBP3E-ZJTUVJ5-3T76GOU-XUFP2UK-SQAKS7N-N7UVM2W-NZIBJQY";
           };
 
@@ -52,7 +54,9 @@ in
               path = "${dataPath}/PersonalFiles";
               devices = allDevices;
               versioning = myVersioning;
-              ignorePatterns = (import ./_data/global-excludes.nix) ++ [
+              ignorePatterns =
+                (lib.splitString "\n" (lib.fileContents ./_data/global-excludes.stignore))
+                ++ [
                 "// ========================================================="
                 "// IGNORE ALWAYS"
                 "// ========================================================="
@@ -64,7 +68,7 @@ in
                 "// ========================================================="
                 "/Timeless/Syncthing/WhatsAppMovies"
                 "/Timeless/Syncthing/WhatsAppPictures"
-                "/Timeless/Syncthing/A70Camera"
+                "/Timeless/Syncthing/PhoneCamera"
 
                 "// ========================================================="
                 "// WHITELIST"
@@ -97,8 +101,8 @@ in
               versioning = myVersioning;
             };
             
-            "A70Camera" = {
-              path       = "${dataPath}/PersonalFiles/Timeless/Syncthing/A70Camera";
+            "PhoneCamera" = {
+              path       = "${dataPath}/PersonalFiles/Timeless/Syncthing/PhoneCamera";
               devices    = allDevices;
               versioning = myVersioning;
             };
