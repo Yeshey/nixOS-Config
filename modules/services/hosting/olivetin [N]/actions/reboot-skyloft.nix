@@ -9,7 +9,7 @@
         exec /run/current-system/sw/bin/systemd-run \
           --on-active=2s \
           --timer-property=AccuracySec=100ms \
-          /run/current-system/sw/bin/systemctl reboot
+          /run/current-system/sw/bin/systemctl reboot -i
       '';
 
       rebootSkyloftScript = pkgs.writeShellScript "olivetin-reboot-skyloft" ''

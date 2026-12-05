@@ -22,7 +22,7 @@
           -o UserKnownHostsFile=/dev/null \
           -o ConnectTimeout=5 \
           "root@${tailscaleIp}" \
-          "systemd-run --on-active=1s --timer-property=AccuracySec=100ms systemctl poweroff"
+          "systemd-run --on-active=1s --timer-property=AccuracySec=100ms systemctl poweroff -i"
 
         for _ in $(${pkgs.coreutils}/bin/seq 1 10); do
           if ! ${pkgs.iputils}/bin/ping -c 1 -W 1 "${tailscaleIp}" >/dev/null 2>&1; then
@@ -47,12 +47,12 @@
             resultsDirectory = "/var/lib/olivetin/logs/results";
             outputDirectory = "/var/lib/olivetin/logs/output";
           };
-          arguments = [
-            {
-              type = "confirmation";
-              title = "Are you sure you want to power off hyrulecastle?";
-            }
-          ];
+          # arguments = [
+          #   {
+          #     type = "confirmation";
+          #     title = "Are you sure?";
+          #   }
+          # ];
           triggers = [ "Refresh hyrulecastle status" ];
         }
       ];

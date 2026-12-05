@@ -20,7 +20,7 @@
           -o UserKnownHostsFile=/dev/null \
           -o ConnectTimeout=5 \
           "root@${tailscaleIp}" \
-          "systemd-run --on-active=1s --timer-property=AccuracySec=100ms systemctl reboot"
+          "systemd-run --on-active=1s --timer-property=AccuracySec=100ms systemctl reboot -i"
 
         for _ in $(${pkgs.coreutils}/bin/seq 1 15); do
           if ! ${pkgs.iputils}/bin/ping -c 1 -W 1 "${tailscaleIp}" >/dev/null 2>&1; then
