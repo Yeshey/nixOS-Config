@@ -28,6 +28,7 @@
       polystrata-inkling-2-mini-iq3 # GSQ-RCO IQ3_S (128K, 99.2%): Cold pp2810 376.7 tok/s, Decode 24.9-32.7 tok/s
       polystrata-inkling-2-mini-unbound-iq3 # Unbound v3.1 GSQ-RCO IQ3_S (128K, uncensored + Prime anti-loop)
       polystrata-caveling-2-mini-abliterated-iq3 # Caveling Abliterated GSQ-RCO IQ3_S (128K, reasoning-trimmed + uncensored)
+      polystrata-qwen-4-iq2 # Unsloth UD-IQ2_XS (128K, PLE MADV_RANDOM + --ram-experts-mib 0): Cold pp2822 249.5 tok/s, Decode 20.2-22.4 tok/s (short warm up to 36.6 tok/s)
       # rustingstrata-inkling-2-mini-q2 # GSQ-RCO Q2_K_XL (32K): Cold pp2810 177.9 tok/s, Decode 25.0-29.5 tok/s
       # rustingstrata-inkling-2-mini-iq2 # UD-IQ2_XXS (32K): Warm pp2048 228.3 tok/s, Decode 30.1-34.2 tok/s
       # rustingstrata-inkling-2-mini-iq3 # GSQ-RCO IQ3_S (32K): Cold pp2810 133.4 tok/s, Decode 18.5-20.0 tok/s

@@ -201,6 +201,7 @@
                   "polystrata/inkling-2-mini-iq3" = polystrataInklingLimits;
                   "polystrata/inkling-2-mini-unbound-iq3" = polystrataInklingLimits;
                   "polystrata/caveling-2-mini-abliterated-iq3" = polystrataInklingLimits;
+                  "polystrata/qwen4-35b-a3b-iq2" = polystrataInklingLimits;
                   "rustingstrata/inkling-2-mini-iq3" = inkling32kLimits;
                   "rustingstrata/inkling-2-mini-iq2" = inkling32kLimits;
                   "rustingstrata/inkling-2-mini-q2" = inkling32kLimits;
@@ -210,6 +211,7 @@
                   "inkling-2-mini-hq" = polystrataInklingLimits;
                   "inkling-2-mini-unbound" = polystrataInklingLimits;
                   "caveling-2-mini-abliterated" = polystrataInklingLimits;
+                  "qwen4-35b-a3b" = polystrataInklingLimits;
                   "rustingstrata/qwen3.6-35b-a3b-q2" = hcQwenLimits;
                   "rustingstrata/qwen3.6-35b-a3b-iq2" = hcQwenLimits;
                   "qwen3-6-35b-a3b" = hcQwenLimits;
