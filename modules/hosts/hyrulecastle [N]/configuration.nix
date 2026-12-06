@@ -6,6 +6,7 @@
   flake.modules.nixos.hyrulecastle = {
     imports = with inputs.self.modules.nixos; [
       system-desktop
+      safe-boot
       gnome-full
       # plasma-full
       # cosmic
@@ -63,6 +64,12 @@
     };
 
     boot.zswap.maxPoolPercent = 50;
+
+    boot.loader.limine.extraEntries = ''
+      /Windows
+        protocol: efi_boot_entry
+        entry: Windows Boot Manager
+    '';
 
     # Ignore laptop lid-close events everywhere (logged in, at the GDM login screen,
     # on battery/AC, or after waking via WoL with the lid closed) so hyrulecastle stays
