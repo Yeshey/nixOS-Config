@@ -57,25 +57,6 @@ let
 
             src = inputs.polystrata;
 
-            # When host RAM cannot hold Qwen4's 11.5 GB PLE n-gram table alongside cold experts,
-            # every token does 16 random 72-byte mmap lookups into shard 2. Under Linux/btrfs
-            # default MADV_NORMAL, each fault pulls 4 MiB readahead (~64 MiB/tok, 1024x read
-            # amplification), thrashing the SSD and evicting cold experts from page cache.
-            # Marking the un-warmed PLE region MADV_RANDOM drops per-token PLE I/O to ~64 KiB.
-            postPatch = ''
-              substituteInPlace engine/src/poly/qwen4.cpp \
-                --replace-fail \
-                  'if (!should_warm_ple_table(avail, total, pending_cold)) return;' \
-                  'if (!should_warm_ple_table(avail, total, pending_cold)) {
-              #if defined(__linux__)
-                      const uintptr_t a = (uintptr_t) ple_table_ & ~uintptr_t(4095);
-                      const uintptr_t b = ((uintptr_t) (ple_table_ + total) + 4095u) & ~uintptr_t(4095);
-                      if (b > a) (void) madvise((void*) a, b - a, MADV_RANDOM);
-              #endif
-                      return;
-                  }'
-            '';
-
             nativeBuildInputs = [
               pkgs.cmake
               pkgs.ninja

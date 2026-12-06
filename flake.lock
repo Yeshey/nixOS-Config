@@ -814,11 +814,11 @@
         "treefmt-nix": "treefmt-nix"
       },
       "locked": {
-        "lastModified": 1789452095,
-        "narHash": "sha256-+ITpogpm7RYvQKt/GhmjWRd5hvaOQqzC/wXaPVS29A8=",
+        "lastModified": 1796562259,
+        "narHash": "sha256-Vwa5wJ/Zja7JMu6r7jJlWGzR+zj/adxRu4u0Wl2zSwk=",
         "owner": "lomenzel",
         "repo": "nix-luanti",
-        "rev": "7db61b2add32dabe3790f6c20c186b701fd1225e",
+        "rev": "a981f233f8aa2fe96964d9e6bedef142bdd942c5",
         "type": "github"
       },
       "original": {
@@ -1597,11 +1597,11 @@
     "polystrata": {
       "flake": false,
       "locked": {
-        "lastModified": 1796517695,
-        "narHash": "sha256-a4ijGa65BRwiXo63bgSMSiphPHvXi/6xuOM1bkc9Y2g=",
+        "lastModified": 1796562523,
+        "narHash": "sha256-EOcEp96WLn6v/cR2VsPO2hYOrE4f6FcWc96mm+v9ehc=",
         "owner": "simplexai-labs",
         "repo": "PolyStrata",
-        "rev": "7cef9524a6e938cc12a62da17e0380333938b05d",
+        "rev": "0794bc505231a82564387d0e3fc8da266bcc5e9c",
         "type": "github"
       },
       "original": {

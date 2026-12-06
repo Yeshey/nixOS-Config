@@ -20,7 +20,7 @@
       stateDir = "${polyCacheDir}/${slug}";
       # Unsloth Dynamic UD-IQ2_XS (2-shard GGUF):
       #   Shard 1 (12.95 GB): 2.27 GB dense + 10.18 GB routed experts (256 experts, top-8) + 0.49 GB embedded MTP
-      #   Shard 2 (11.52 GB): IQ4_NL PLE n-gram table (mmap'd on host with MADV_RANDOM; never in VRAM)
+      #   Shard 2 (11.52 GB): IQ4_NL PLE n-gram table (read via --ple-direct O_DIRECT + ~100 MB row cache; never in VRAM/page cache)
       modelPath = "${ls.modelDir}/Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf";
       modelUrl = "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ2_XS/Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf";
       plePath = "${ls.modelDir}/Qwen4-35B-A3B-UD-IQ2_XS-00002-of-00002.gguf";
@@ -44,6 +44,9 @@
             "--serve"
             "--max-context"
             "131072"
+            # Read shard 2's 11.52 GB PLE n-gram table via O_DIRECT + ~100 MB row cache (upstream #464),
+            # avoiding Linux/btrfs mmap readahead thrashing and keeping page cache free for cold experts.
+            "--ple-direct"
             # Qwen4 has only 10 sparse full-attention layers (2 KV heads x 256 dim = ~10.88 KB/tok at q8_0),
             # and --vram-pool grows KV in 2 MiB VMM chunks on demand without reserving host RAM.
             "--kv"

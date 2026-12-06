@@ -4,23 +4,6 @@
     { pkgs, lib, ... }:
     {
       imports = [ inputs.nix-luanti.nixosModules.default ];
-
-      # Work around nix-luanti's `luanti-with-packages` unconditionally reading
-      # `old.patches`, which nixpkgs removed from `luanti` in 5.18.1.
-      nixpkgs.overlays = lib.mkBefore [
-        (_final: prev: {
-          luanti = prev.luanti.overrideAttrs (old: {
-            patches = old.patches or [ ];
-          });
-          luanti-client = prev.luanti-client.overrideAttrs (old: {
-            patches = old.patches or [ ];
-          });
-          luanti-server = prev.luanti-server.overrideAttrs (old: {
-            patches = old.patches or [ ];
-          });
-        })
-      ];
-
       # Worlds are in /var/lib/luanti-<serverName>/world
       # To migrate a world:
       #   stop the service
