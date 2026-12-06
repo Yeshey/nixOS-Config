@@ -6,8 +6,13 @@
 { inputs, ... }:
 {
   flake.modules.homeManager.openclaw =
-    { config, lib, pkgs, ... }:
+    { config, lib, options, pkgs, ... }:
     let
+      # OpenClaw 2026.12 moved `skills.workshop` into the bundled `skill-workshop`
+      # plugin, gated behind `meta.migrations.skillWorkshopPlugin = true`.
+      hasLegacyWorkshopOption =
+        (options.programs.openclaw.config.type.getSubOptions [ ]).skills.type.getSubOptions [ ]
+        ? workshop;
       stateDir = "${config.home.homeDirectory}/.openclaw";
       workspace = name: "${stateDir}/workspaces/${name}";
       openclawPkgs = import inputs.nix-openclaw.inputs.nixpkgs {
@@ -177,8 +182,6 @@
           };
           talk.agentId = "orchestrator";
 
-          skills.workshop.autonomous.mode = "off";
-
           browser = {
             enabled = true;
             defaultProfile = "openclaw";
@@ -195,6 +198,9 @@
               browser.enabled = true;
               ollama.enabled = true;
               "memory-core".config.dreaming.enabled = false;
+            }
+            // lib.optionalAttrs (!hasLegacyWorkshopOption) {
+              "skill-workshop".config.autonomous.mode = "off";
             };
           };
 
@@ -348,7 +354,13 @@
 
             fs.workspaceOnly = false;
           };
-        };
+        }
+        // (
+          if hasLegacyWorkshopOption then
+            { skills.workshop.autonomous.mode = "off"; }
+          else
+            { meta.migrations.skillWorkshopPlugin = true; }
+        );
       };
 
       # Regular files, not symlinks: OpenClaw rejects symlinked bootstrap files.
