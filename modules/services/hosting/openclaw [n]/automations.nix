@@ -48,14 +48,18 @@
 
           ${lib.concatStringsSep "\n" (lib.mapAttrsToList register jobs)}
 
-          # Remove only jobs owned by this module whose declarations were removed.
+          # Remove jobs owned by this module whose declarations were removed, and
+          # collapse duplicates that share a declaration key (keep the newest).
           stale="$(openclaw automations list --all --json | jq -r \
             --arg prefix ${lib.escapeShellArg prefix} \
             --argjson keep ${lib.escapeShellArg (builtins.toJSON keys)} '
-              .jobs[]?
-              | select((.declarationKey // "") | startswith($prefix))
-              | select(.declarationKey as $key | ($keep | index($key)) == null)
-              | .id
+              [ .jobs[]? | select((.declarationKey // "") | startswith($prefix)) ]
+              | group_by(.declarationKey)[]
+              | . as $group
+              | if (($group[0].declarationKey) as $key | ($keep | index($key))) == null
+                then $group[] | .id
+                else ($group | sort_by(.createdAtMs) | .[:-1][]) | .id
+                end
             ')"
           while IFS= read -r job_id; do
             if [ -n "$job_id" ]; then
