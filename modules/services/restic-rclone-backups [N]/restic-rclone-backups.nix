@@ -46,10 +46,24 @@ let
       [ "$uid" = "0" ] && continue
       # Resolve numeric UID to a username; skip if user no longer exists
       username=$(${pkgs.coreutils}/bin/id -nu "$uid" 2>/dev/null) || continue
+      # Only notify sessions where a notification daemon already owns the
+      # org.freedesktop.Notifications name. Servers with a user session bus but
+      # no daemon (e.g. headless hosts with a display manager) would otherwise
+      # make notify-send block for ~60s on D-Bus activation and time out the
+      # whole unit's ExecStopPost.
+      if ! /run/wrappers/bin/sudo \
+        -u "$username" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+        ${pkgs.dbus}/bin/dbus-send --session --print-reply=literal \
+          --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+          org.freedesktop.DBus.NameHasOwner \
+          string:org.freedesktop.Notifications 2>/dev/null | grep -q true; then
+        continue
+      fi
       /run/wrappers/bin/sudo \
         -u "$username" \
         DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-        ${pkgs.libnotify}/bin/notify-send "$@" || true
+        ${pkgs.coreutils}/bin/timeout 10 ${pkgs.libnotify}/bin/notify-send "$@" || true
     done
   '';
 
