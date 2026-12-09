@@ -7,6 +7,7 @@
     imports = with inputs.self.modules.nixos; [
       system-desktop
       safe-boot
+      anonymize
       gnome-full
       # plasma-full
       # cosmic

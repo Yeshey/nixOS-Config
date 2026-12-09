@@ -6,7 +6,11 @@
     { lib, config, osConfig ? { }, pkgs, ... }:
     let
       tailnet = "tailb6874b.ts.net";
-      hostName = osConfig.networking.hostName or "";
+      hostName =
+        let
+          parent = osConfig.networking.anonymize.parentHostName or null;
+        in
+        if parent != null then parent else (osConfig.networking.hostName or "");
 
       hostUrl = host: port:
         if hostName == host then
