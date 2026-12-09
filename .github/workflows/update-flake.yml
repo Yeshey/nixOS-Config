@@ -43,7 +43,7 @@ jobs:
           nix flake update || git restore flake.lock
           cp flake.lock locks/full.lock
           git restore flake.lock
-          nix flake update nixpkgs nixpkgs-unstable || git restore flake.lock
+          nix flake update nixpkgs nixpkgs-unstable nixpkgs-unstable-small || git restore flake.lock
           cp flake.lock locks/dual.lock
           git restore flake.lock
           nix flake update nixpkgs || git restore flake.lock
