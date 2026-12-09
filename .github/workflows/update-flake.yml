@@ -119,7 +119,7 @@ jobs:
           SINGLE: ${{ needs.check-single.result }}
         run: |
           if   [ "$FULL" = success ];   then cand=full;   msg="chore(deps): update flake.lock (all inputs)"
-          elif [ "$DUAL" = success ];   then cand=dual;   msg="chore(deps): update flake.lock (nixpkgs + nixpkgs-unstable)"
+          elif [ "$DUAL" = success ];   then cand=dual;   msg="chore(deps): update flake.lock (nixpkgs + nixpkgs-unstable + nixpkgs-unstable-small)"
           elif [ "$SINGLE" = success ]; then cand=single; msg="chore(deps): update flake.lock (nixpkgs only)"
           else
             echo "No candidate passed on all hosts (full=$FULL dual=$DUAL single=$SINGLE)"
