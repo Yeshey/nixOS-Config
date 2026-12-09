@@ -5,6 +5,7 @@
       {
         home.packages = with pkgs; [
           inkscape
+          onionshare-gui
           vlc
           pdfarranger
           thunderbird
