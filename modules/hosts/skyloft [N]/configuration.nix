@@ -61,6 +61,10 @@
         "/var/lib/luanti-anarchyMineclonia/world"
         "/srv/minecraft"
         "/opt/docker/overleaf/overleaf-data"
+        # OmniRoute: only the consistent SQLite snapshots written by its own
+        # backup routine (daily auto-backup); copying the live storage.sqlite
+        # would race the WAL.
+        "/var/lib/omniroute/data/db_backups"
       ];
       rcloneRemoteName = "OneDriveISCTE";
       rcloneRemotePath = "Backups/ResticBackups/servers";
@@ -70,7 +74,7 @@
       startAt          = "*-*-* 14:00:00";
       randomizedDelaySec = "6h";
       prune.keep = { within = "1d"; daily = 2; weekly = 2; monthly = 6; yearly = 3; };
-      exclude = [ "**/.var" "**/RecordedClasses" "**/Games" ];
+      exclude = [ "**/.var" "**/RecordedClasses" "**/Games" "**/*.sqlite-wal" "**/*.sqlite-shm" ];
     };
 
     my-scripts = {
