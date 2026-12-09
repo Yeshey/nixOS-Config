@@ -34,6 +34,7 @@
     };
     flake-file.url = "github:vic/flake-file";
     flake-parts.url = "github:hercules-ci/flake-parts";
+    hermes-agent.url = "github:NousResearch/hermes-agent";
     home-manager = {
       url = "github:nix-community/home-manager/release-26.05";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -70,7 +71,6 @@
       url = "github:Yeshey/nix-on-droid/release-24.05";
       inputs.home-manager.follows = "home-manager";
     };
-    nix-openclaw.url = "github:openclaw/nix-openclaw";
     nixos-hardware.url = "github:NixOS/nixos-hardware";
     nixos-upgrade-on-shutdown = {
       url = "github:yeshey/nixos-upgrade-on-shutdown";

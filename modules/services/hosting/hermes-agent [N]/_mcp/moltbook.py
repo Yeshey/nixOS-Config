@@ -11,7 +11,7 @@ import aiohttp
 from pydantic import BaseModel, Field
 
 API_BASE = "https://www.moltbook.com/api/v1"  # www is mandatory; without it the auth header is stripped
-KEY_FILE = "/run/openclaw-secrets/moltbook"
+KEY_FILE = "/run/hermes-secrets/moltbook"
 
 _UNITS = {
     "zero": 0,

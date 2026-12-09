@@ -37,7 +37,7 @@
       tailscale-skyloft
       forgejo
       olivetin
-      openclaw
+      managed-containers
       # arcane
       kubo
       minecraft
