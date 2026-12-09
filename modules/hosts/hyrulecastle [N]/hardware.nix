@@ -23,6 +23,49 @@
         mkdir -p $out/lib/firmware
         echo "${hdaJackRetaskFwContent}" > $out/lib/firmware/hda-jack-retask.fw
       '';
+
+      # On Intel Wireless-AC 9560 (9000-pu-b0-jf-b0-46.ucode), an iwlwifi UMAC firmware crash
+      # after S3 WoWLAN resume can trigger an in-place SW reset that leaves wlp0s20f3 reporting
+      # "associated" while passing zero traffic until the next roam/reassociation. Watch for
+      # firmware restarts and bounce the NetworkManager connection if the gateway is unreachable.
+      iwlwifiResetRecoveryScript = pkgs.writeShellScript "iwlwifi-reset-recovery" ''
+        set -euo pipefail
+
+        iface="wlp0s20f3"
+        last_bounce=0
+
+        ${pkgs.systemd}/bin/journalctl -k -f -n 0 -o cat --grep='iwlwifi.*restart completed' | while IFS= read -r _; do
+          now="$(${pkgs.coreutils}/bin/date +%s)"
+          if (( now - last_bounce < 30 )); then
+            continue
+          fi
+
+          # Give the driver and AP a moment to resume normal traffic on their own.
+          ${pkgs.coreutils}/bin/sleep 3
+
+          gw="$(${pkgs.iproute2}/bin/ip -4 route show default dev "$iface" 2>/dev/null | ${pkgs.gawk}/bin/awk '{print $3; exit}' || true)"
+          if [ -z "$gw" ]; then
+            continue
+          fi
+
+          # Only bounce Wi-Fi if the gateway is actually unreachable after the firmware reset.
+          if ${pkgs.iputils}/bin/ping -I "$iface" -c 2 -W 1 "$gw" >/dev/null 2>&1; then
+            continue
+          fi
+
+          uuid="$(${pkgs.networkmanager}/bin/nmcli -t -f UUID,DEVICE connection show --active 2>/dev/null | ${pkgs.gawk}/bin/awk -F: -v dev="$iface" '$2 == dev {print $1; exit}' || true)"
+          echo "iwlwifi firmware reset left $iface wedged (gateway $gw unreachable); reconnecting..."
+          last_bounce="$(${pkgs.coreutils}/bin/date +%s)"
+
+          ${pkgs.networkmanager}/bin/nmcli device disconnect "$iface" || true
+          ${pkgs.coreutils}/bin/sleep 1
+          if [ -n "$uuid" ]; then
+            ${pkgs.networkmanager}/bin/nmcli connection up uuid "$uuid" || ${pkgs.networkmanager}/bin/nmcli device connect "$iface" || true
+          else
+            ${pkgs.networkmanager}/bin/nmcli device connect "$iface" || true
+          fi
+        done
+      '';
     in
     {
       imports = [
@@ -53,6 +96,10 @@
         # dedicated Btrfs NOCOW (+C) directory instead of /tmp (mounted with compress-force=zstd:3),
         # preventing CoW/zstd writeback stalls that trip the 20s kernel suspend freezer timeout.
         options nvidia NVreg_TemporaryFilePath=/var/tmp/nvidia-suspend
+        # Mitigate Intel Wireless-AC 9560 (9000-pu-b0-jf-b0-46.ucode) UMAC firmware crashes
+        # (NMI_INTERRUPT_UMAC_FATAL / ADVANCED_SYSASSERT) on 5 GHz after S3 WoWLAN resume.
+        options iwlwifi power_save=0
+        options iwlmvm power_scheme=1
       '';
 
       # Create the NVIDIA suspend VRAM backing directory with Btrfs +C (NOCOW, which also
@@ -106,6 +153,20 @@
           Type = "oneshot";
           RemainAfterExit = true;
           ExecStart = "${pkgs.iw}/bin/iw phy phy0 wowlan enable magic-packet";
+        };
+      };
+
+      # 4. Self-heal wlp0s20f3 if an iwlwifi firmware SW reset leaves the link wedged.
+      systemd.services.iwlwifi-reset-recovery = {
+        description = "Reconnect wlp0s20f3 if an iwlwifi firmware reset wedges traffic";
+        after = [ "NetworkManager.service" "systemd-journald.service" ];
+        wants = [ "NetworkManager.service" ];
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig = {
+          Type = "simple";
+          ExecStart = "${iwlwifiResetRecoveryScript}";
+          Restart = "always";
+          RestartSec = "5s";
         };
       };
     };
