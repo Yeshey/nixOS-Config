@@ -4,7 +4,7 @@
 }:
 {
   flake.modules.nixos.skyloft = 
-  { pkgs, ... }:
+  { pkgs, lib, ... }:
   {
     imports = with inputs.self.modules.nixos; [
       system-cli
@@ -37,6 +37,7 @@
       tailscale-skyloft
       forgejo
       olivetin
+      owntracks
       managed-containers
       # arcane
       kubo
@@ -65,6 +66,9 @@
         # backup routine (daily auto-backup); copying the live storage.sqlite
         # would race the WAL.
         "/var/lib/omniroute/data/db_backups"
+        # OwnTracks: plain .rec location logs, JSON metadata, and the compacted
+        # LMDB snapshot written to ghash-backup/ by preStart (live ghash/ is excluded).
+        "/var/lib/owntracks"
       ];
       rcloneRemoteName = "OneDriveISCTE";
       rcloneRemotePath = "Backups/ResticBackups/servers";
@@ -74,8 +78,29 @@
       startAt          = "*-*-* 14:00:00";
       randomizedDelaySec = "6h";
       prune.keep = { within = "1d"; daily = 2; weekly = 2; monthly = 6; yearly = 3; };
-      exclude = [ "**/.var" "**/RecordedClasses" "**/Games" "**/*.sqlite-wal" "**/*.sqlite-shm" ];
+      exclude = [
+        "**/.var"
+        "**/RecordedClasses"
+        "**/Games"
+        "**/*.sqlite-wal"
+        "**/*.sqlite-shm"
+        "/var/lib/owntracks/ghash"
+        "/var/lib/owntracks/ghash-backup.tmp"
+      ];
     };
+
+    # Create a consistent, compacted hot snapshot of OwnTracks' LMDB database
+    # before restic reads /var/lib/owntracks (avoiding copying live data.mdb/lock.mdb).
+    systemd.services.restic-backups-servers.preStart = lib.mkAfter ''
+      if [ -f /var/lib/owntracks/ghash/data.mdb ]; then
+        rm -rf /var/lib/owntracks/ghash-backup.tmp
+        install -d -m 0750 -o owntracks -g owntracks /var/lib/owntracks/ghash-backup.tmp
+        ${pkgs.util-linux}/bin/runuser -u owntracks -- \
+          ${pkgs.lmdb.bin}/bin/mdb_copy -c /var/lib/owntracks/ghash /var/lib/owntracks/ghash-backup.tmp
+        rm -rf /var/lib/owntracks/ghash-backup
+        mv /var/lib/owntracks/ghash-backup.tmp /var/lib/owntracks/ghash-backup
+      fi
+    '';
 
     my-scripts = {
       enable = true;
