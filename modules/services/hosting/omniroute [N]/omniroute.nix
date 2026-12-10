@@ -8,11 +8,13 @@
     {
       sops.secrets."omniroute-password" = { };
       sops.secrets."omniroute-ws-bridge-secret" = { };
+      sops.secrets."omniroute-storage-encryption-key" = { };
 
       sops.templates."omniroute.env" = {
         content = ''
           INITIAL_PASSWORD=${config.sops.placeholder."omniroute-password"}
           OMNIROUTE_WS_BRIDGE_SECRET=${config.sops.placeholder."omniroute-ws-bridge-secret"}
+          STORAGE_ENCRYPTION_KEY=${config.sops.placeholder."omniroute-storage-encryption-key"}
         '';
         restartUnits = [ "omniroute.service" ];
       };
