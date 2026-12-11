@@ -9,7 +9,7 @@
         tavily_api_key = { };
         telegram_openclawinator_bot = { };
         telegram_moltbooker_bot = { };
-        openclaw_gateway_password = { };
+        hermes_gateway_password = { };
         openrouter = { };
         gemini_api_key = { };
         groq_api_key = { };
@@ -32,8 +32,8 @@
           CEREBRAS_API_KEY=${config.sops.placeholder.cerebras_key}
           NVIDIA_NIM_API_KEY=${config.sops.placeholder.nvidia_nim_api_key}
           HERMES_DASHBOARD_BASIC_AUTH_USERNAME=yeshey
-          HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=${config.sops.placeholder.openclaw_gateway_password}
-          HERMES_DASHBOARD_BASIC_AUTH_SECRET=${config.sops.placeholder.openclaw_gateway_password}-${config.sops.placeholder.omniroute_api_key}
+          HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=${config.sops.placeholder.hermes_gateway_password}
+          HERMES_DASHBOARD_BASIC_AUTH_SECRET=${config.sops.placeholder.hermes_gateway_password}-${config.sops.placeholder.omniroute_api_key}
         '';
       };
 

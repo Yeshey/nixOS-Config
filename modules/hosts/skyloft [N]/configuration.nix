@@ -69,6 +69,12 @@
         # OwnTracks: plain .rec location logs, JSON metadata, and the compacted
         # LMDB snapshot written to ghash-backup/ by preStart (live ghash/ is excluded).
         "/var/lib/owntracks"
+        # Hermes Agent (managedContainer): memories, skills, profiles, cron, self-rebuild
+        # local.nix, and consistent SQLite hot snapshots written to db-backups/ by preStart
+        # (live *.db/*.sqlite + WAL/SHM, caches, logs, and browser profiles are excluded).
+        "/var/lib/managed-containers/hermes/persist/var/lib/hermes"
+        "/var/lib/managed-containers/hermes/etc-nixos"
+        "/var/lib/managed-containers/hermes/db-backups"
       ];
       rcloneRemoteName = "OneDriveISCTE";
       rcloneRemotePath = "Backups/ResticBackups/servers";
@@ -86,11 +92,24 @@
         "**/*.sqlite-shm"
         "/var/lib/owntracks/ghash"
         "/var/lib/owntracks/ghash-backup.tmp"
+        "/var/lib/managed-containers/hermes/persist/var/lib/hermes/**/*.db"
+        "/var/lib/managed-containers/hermes/persist/var/lib/hermes/**/*.db-wal"
+        "/var/lib/managed-containers/hermes/persist/var/lib/hermes/**/*.db-shm"
+        "/var/lib/managed-containers/hermes/persist/var/lib/hermes/**/*.sqlite"
+        "/var/lib/managed-containers/hermes/persist/var/lib/hermes/**/*.sqlite3"
+        "/var/lib/managed-containers/hermes/persist/var/lib/hermes/**/*.sqlite3-wal"
+        "/var/lib/managed-containers/hermes/persist/var/lib/hermes/**/*.sqlite3-shm"
+        "/var/lib/managed-containers/hermes/persist/var/lib/hermes/.hermes/cache"
+        "/var/lib/managed-containers/hermes/persist/var/lib/hermes/.hermes/logs"
+        "/var/lib/managed-containers/hermes/persist/var/lib/hermes/.hermes/profiles/*/logs"
+        "/var/lib/managed-containers/hermes/persist/var/lib/hermes/.hermes/browser-profile"
+        "/var/lib/managed-containers/hermes/db-backups.tmp"
       ];
     };
 
-    # Create a consistent, compacted hot snapshot of OwnTracks' LMDB database
-    # before restic reads /var/lib/owntracks (avoiding copying live data.mdb/lock.mdb).
+    # Create consistent, compacted hot snapshots of live databases before restic runs:
+    # - OwnTracks LMDB (ghash -> ghash-backup/)
+    # - Hermes SQLite WAL databases under persist/var/lib/hermes -> db-backups/
     systemd.services.restic-backups-servers.preStart = lib.mkAfter ''
       if [ -f /var/lib/owntracks/ghash/data.mdb ]; then
         rm -rf /var/lib/owntracks/ghash-backup.tmp
@@ -99,6 +118,28 @@
           ${pkgs.lmdb.bin}/bin/mdb_copy -c /var/lib/owntracks/ghash /var/lib/owntracks/ghash-backup.tmp
         rm -rf /var/lib/owntracks/ghash-backup
         mv /var/lib/owntracks/ghash-backup.tmp /var/lib/owntracks/ghash-backup
+      fi
+
+      hermes_state="/var/lib/managed-containers/hermes/persist/var/lib/hermes"
+      hermes_db_backup="/var/lib/managed-containers/hermes/db-backups"
+      hermes_db_tmp="/var/lib/managed-containers/hermes/db-backups.tmp"
+      if [ -d "$hermes_state" ]; then
+        rm -rf "$hermes_db_tmp"
+        install -d -m 0750 -o 61000 -g 61000 "$hermes_db_tmp"
+        while IFS= read -r -d "" db; do
+          [ -s "$db" ] || continue
+          head -c 16 "$db" | grep -q '^SQLite format 3' || continue
+          rel="''${db#"$hermes_state"/}"
+          dst="$hermes_db_tmp/$rel"
+          dst_sql="$(printf '%s' "$dst" | sed "s/'/'''/g")"
+          install -d -m 0750 -o 61000 -g 61000 "$(dirname "$dst")"
+          ${pkgs.util-linux}/bin/setpriv --reuid=61000 --regid=61000 --clear-groups -- \
+            ${pkgs.sqlite}/bin/sqlite3 "$db" "PRAGMA busy_timeout = 10000; VACUUM INTO '$dst_sql';"
+        done < <(find "$hermes_state" -type f \( -name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' \) -print0)
+        rm -rf "$hermes_db_backup"
+        mv "$hermes_db_tmp" "$hermes_db_backup"
+      else
+        install -d -m 0750 -o 61000 -g 61000 "$hermes_db_backup"
       fi
     '';
 

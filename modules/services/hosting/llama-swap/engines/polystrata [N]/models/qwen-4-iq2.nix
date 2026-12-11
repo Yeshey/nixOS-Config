@@ -42,6 +42,10 @@
             "--model"
             modelPath
             "--serve"
+            # Two parallel decode slots (solo requests stay on the fast MTP path; concurrent
+            # requests share weights/experts and grow q8_0 KV on demand via --vram-pool).
+            "--batch"
+            "2"
             "--max-context"
             "131072"
             # Read shard 2's 11.52 GB PLE n-gram table via O_DIRECT + ~100 MB row cache (upstream #464),
