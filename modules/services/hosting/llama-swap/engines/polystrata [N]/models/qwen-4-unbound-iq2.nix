@@ -1,0 +1,177 @@
+# Monitor live prefill/decode: curl -N http://hyrulecastle.tailb6874b.ts.net:9090/logs/stream/polystrata/qwen4-35b-a3b-unbound-iq2
+# Active model stats (JSON):   curl -s http://hyrulecastle.tailb6874b.ts.net:9090/upstream/polystrata/qwen4-35b-a3b-unbound-iq2/v1/status | jq
+# Monitor Web UI (active):     http://hyrulecastle.tailb6874b.ts.net:9090/upstream/polystrata/qwen4-35b-a3b-unbound-iq2/
+# Unload / abort stuck job:    curl -s http://hyrulecastle.tailb6874b.ts.net:9090/unload
+{ inputs, ... }:
+{
+  flake.modules.nixos.polystrata-qwen-4-unbound-iq2 =
+    {
+      config,
+      pkgs,
+      lib,
+      ...
+    }:
+    let
+      ls = inputs.self.lib.llamaSwap;
+      polyCacheDir = inputs.self.lib.polystrata.cacheDir;
+      modelId = "polystrata/qwen4-35b-a3b-unbound-iq2";
+      aliases = [ "qwen4-35b-a3b-unbound" ];
+      slug = "qwen4-35b-a3b-unbound-v1.2-iq2_m";
+      stateDir = "${polyCacheDir}/${slug}";
+      # nokeepai Qwen4-35B-A3B-Unbound v1.2 IQ2_M (2-shard imatrix GGUF):
+      #   Post-trained uncensored rebuild (0.5% refused on unboundBench v3, -99.1% Hanzi leaks,
+      #   -64% effort=low think bloat, coding/BFCL/RP gains) preserving Vision, PLE, and 1207 MTP.
+      #   Shard 1 (14.00 GB): 2.55 GB dense (Q8_0 embd/head) + 10.96 GB routed experts (IQ2_S/IQ3_S/IQ4_XS) + 0.49 GB 1207 MTP
+      #   Shard 2 (11.52 GB): IQ4_NL PLE n-gram table (byte-identical to stock Unsloth shard 2; read via --ple-direct)
+      modelPath = "${ls.modelDir}/Qwen4-35B-A3B-Unbound-IQ2_M-00001-of-00002.gguf";
+      modelUrl = "https://huggingface.co/nokeepai/Qwen4-35B-A3B-Unbound-GGUF/resolve/main/IQ2_M/Qwen4-35B-A3B-Unbound-IQ2_M-00001-of-00002.gguf";
+      plePath = "${ls.modelDir}/Qwen4-35B-A3B-Unbound-IQ2_M-00002-of-00002.gguf";
+      pleUrl = "https://huggingface.co/nokeepai/Qwen4-35B-A3B-Unbound-GGUF/resolve/main/IQ2_M/Qwen4-35B-A3B-Unbound-IQ2_M-00002-of-00002.gguf";
+      stockPlePath = "${ls.modelDir}/Qwen4-35B-A3B-UD-IQ2_XS-00002-of-00002.gguf";
+      mmprojPath = "${ls.modelDir}/Qwen4-35B-A3B-mmproj-BF16.gguf";
+      mmprojUrl = "https://huggingface.co/nokeepai/Qwen4-35B-A3B-Unbound-GGUF/resolve/main/mmproj-BF16.gguf";
+      polyCfg = config.services.llama-swap-engines.polystrata;
+      polyPkg = polyCfg.package;
+
+      serverConfig = pkgs.writeText "polystrata-${slug}-config.json" (
+        builtins.toJSON {
+          exe = "${polyPkg}/bin/strata-poly";
+          arch = "qwen4exp";
+          model_name = modelId;
+          inherit aliases;
+          tokenizer = "${stateDir}/tokenizer";
+          allowed_hosts = polyCfg.allowedHosts;
+          args = [
+            "--model"
+            modelPath
+            "--serve"
+            "--max-context"
+            "131072"
+            # Read shard 2's 11.52 GB PLE n-gram table via O_DIRECT + ~100 MB row cache (upstream #464),
+            # avoiding Linux/btrfs mmap readahead thrashing and keeping page cache free for cold experts.
+            "--ple-direct"
+            # Qwen4 has only 10 sparse full-attention layers (2 KV heads x 256 dim = ~10.88 KB/tok at q8_0),
+            # and --vram-pool grows KV in 2 MiB VMM chunks on demand without reserving host RAM.
+            "--kv"
+            "q8_0"
+            "--vram-pool"
+            "--vram-reserve-mib"
+            "384"
+            # On 16 GB RAM, PolyStrata's auto host expert pool (~6.4 GiB) double-buffers anonymous RAM
+            # alongside mmap page cache and triggers swap thrashing. Setting 0 lets Linux's unified
+            # page cache hold ~8.2 GiB of cold experts cleanly without swap thrashing.
+            "--ram-experts-mib"
+            "0"
+            # Adapt the ~2.0 GiB VRAM expert cache to active topics from RAM page cache.
+            "--expert-swaps"
+            "32"
+            # Skip CPU-missed experts only when ranked 7th-8th out of 8 across the entire verify window.
+            "--tail-skip"
+            "6"
+            "--prompt-cache"
+            "2"
+            "--conversation-cache-mib"
+            "0"
+            "--expert-profile"
+            "${stateDir}/experts.prof"
+          ]
+          ++ lib.optionals (polyCfg.threads != null) [
+            "--threads"
+            (toString polyCfg.threads)
+          ];
+          # Guard against runaway thinking loops; omit `sampling` so server.py applies official
+          # Qwen4 model-card defaults per mode (thinking: temp 1.0/top_p 0.95/top_k 20;
+          # instruct: temp 0.7/top_p 0.80/top_k 20/presence_penalty 1.5; greedy when temp=0).
+          reasoning_loop_recovery = "stop";
+          vision = {
+            exe = "${polyPkg}/bin/strata-vision";
+            mmproj = mmprojPath;
+            model = modelPath;
+            gpu = false;
+            elastic = true;
+            max_tokens = 512;
+          }
+          // lib.optionalAttrs (polyCfg.threads != null) {
+            threads = polyCfg.threads;
+          };
+        }
+      );
+
+      startScript = pkgs.writeShellScript "llama-swap-start-polystrata-qwen-4-unbound-iq2" ''
+        set -euo pipefail
+        port="$1"
+
+        ${ls.mkEnsureFile {
+          inherit pkgs lib;
+          path = modelPath;
+          url = modelUrl;
+          label = "Qwen4-35B-A3B-Unbound v1.2 shard 1/2 (nokeepai IQ2_M weights + 1207 MTP, 14.00 GB)";
+        }}
+
+        # Reuse cached stock Qwen4 IQ4_NL PLE shard (byte-identical SHA-256 419b9385..., 11520258240 B)
+        # via hardlink when present to avoid re-downloading and duplicating 11.52 GB on disk.
+        if [ ! -f ${lib.escapeShellArg plePath} ] && [ -f ${lib.escapeShellArg stockPlePath} ]; then
+          if [ "$(${pkgs.coreutils}/bin/stat -c %s ${lib.escapeShellArg stockPlePath})" = "11520258240" ]; then
+            ${pkgs.coreutils}/bin/ln ${lib.escapeShellArg stockPlePath} ${lib.escapeShellArg plePath} || true
+          fi
+        fi
+
+        ${ls.mkEnsureFile {
+          inherit pkgs lib;
+          path = plePath;
+          url = pleUrl;
+          label = "Qwen4-35B-A3B-Unbound v1.2 shard 2/2 (IQ4_NL PLE n-gram table, 11.52 GB)";
+        }}
+
+        ${ls.mkEnsureFile {
+          inherit pkgs lib;
+          path = mmprojPath;
+          url = mmprojUrl;
+          label = "Qwen4-35B-A3B vision projector (mmproj-BF16, 903 MB)";
+        }}
+
+        ${pkgs.coreutils}/bin/mkdir -p ${lib.escapeShellArg stateDir}
+        if [ ! -f ${lib.escapeShellArg "${stateDir}/tokenizer/vocab.json"} ]; then
+          (
+            ${pkgs.util-linux}/bin/flock -x 9
+            if [ ! -f ${lib.escapeShellArg "${stateDir}/tokenizer/vocab.json"} ]; then
+              ${polyPkg}/bin/polystrata-extract-tokenizer \
+                ${lib.escapeShellArg modelPath} \
+                ${lib.escapeShellArg stateDir}
+            fi
+          ) 9>${lib.escapeShellArg "${stateDir}/.tokenizer.lock"}
+        fi
+
+        exec ${polyPkg}/bin/polystrata-serve \
+          --engine strata \
+          --config ${lib.escapeShellArg serverConfig} \
+          --host 127.0.0.1 \
+          --port "$port" \
+          --no-api-key
+      '';
+    in
+    {
+      imports = [ inputs.self.modules.nixos.llama-swap-polystrata ];
+
+      services.llama-swap.settings.models.${modelId} = {
+        name = "PolyStrata · Qwen4 35B-A3B Unbound v1.2 (IQ2_M)";
+        description = "35B-A3B MoE · Unbound v1.2 uncensored + CJK leak fix + 1207 MTP · 14.00 GB + 11.52 GB PLE · 128K q8_0 VMM KV · CPU elastic vision";
+        inherit aliases;
+        useModelName = modelId;
+        proxy = "http://127.0.0.1:\${PORT}";
+        checkEndpoint = "/health";
+        cmd = "${startScript} \${PORT}";
+        metadata = {
+          engine = "polystrata";
+          quant = "IQ2_M";
+          variant = "unbound-v1.2";
+          mtp = true;
+          context = 131072;
+          vision = true;
+        };
+      }
+      // lib.optionalAttrs (polyCfg.ttl != null) {
+        ttl = polyCfg.ttl;
+      };
+    };
+}
