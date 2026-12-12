@@ -146,7 +146,11 @@
 
         defaultModel = lib.mkOption {
           type = lib.types.str;
-          default = "auto/smart";
+          # Saved combo (not a virtual auto/* variant) so OmniRoute's
+          # context_cache_protection can pin one model per conversation and keep
+          # the upstream prompt cache warm. auto/smart re-rolls 10% of requests
+          # (explorationRate) and has no pinning, so it hops models mid-chat.
+          default = "best-intelligence";
           description = "Default LLM model ID for the default Hermes agent.";
         };
 
