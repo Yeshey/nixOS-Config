@@ -46,23 +46,28 @@
             modelPath
             "--serve"
             "--max-context"
-            "131072"
+            "262144"
             # Read shard 2's 11.52 GB PLE n-gram table via O_DIRECT + ~100 MB row cache (upstream #464),
             # avoiding Linux/btrfs mmap readahead thrashing and keeping page cache free for cold experts.
             "--ple-direct"
-            # Qwen4 has only 10 sparse full-attention layers (2 KV heads x 256 dim = ~10.88 KB/tok at q8_0),
-            # and --vram-pool grows KV in 2 MiB VMM chunks on demand without reserving host RAM.
-            "--kv"
-            "q8_0"
+            # BasinKV sparse KV offload + lookahead prefetch: keeps a fixed 2,048-tok FP16 hot slab +
+            # SphereIndex INT4 (~92 MiB VRAM total at 256K vs ~1.53 GiB at 128K q8_0), leaving the full
+            # ~1.8 GiB VRAM expert cache intact across long sessions, with ~1.42 GiB WHT-INT4 pinned RAM.
+            # Must not be combined with --kv or --kv-resident.
+            "--basinkv"
+            "--basinkv-index"
+            "sphere"
+            "--basinkv-kv-quant"
+            "wht_int4"
             "--vram-pool"
             "--vram-reserve-mib"
             "384"
             # On 16 GB RAM, PolyStrata's auto host expert pool (~6.4 GiB) double-buffers anonymous RAM
             # alongside mmap page cache and triggers swap thrashing. Setting 0 lets Linux's unified
-            # page cache hold ~8.2 GiB of cold experts cleanly without swap thrashing.
+            # page cache hold cold experts cleanly without swap thrashing.
             "--ram-experts-mib"
             "0"
-            # Adapt the ~2.0 GiB VRAM expert cache to active topics from RAM page cache.
+            # Adapt the VRAM expert cache to active topics from RAM page cache.
             "--expert-swaps"
             "32"
             # Skip CPU-missed experts only when ranked 7th-8th out of 8 across the entire verify window.
@@ -109,10 +114,12 @@
         }}
 
         # Reuse cached stock Qwen4 IQ4_NL PLE shard (byte-identical SHA-256 419b9385..., 11520258240 B)
-        # via hardlink when present to avoid re-downloading and duplicating 11.52 GB on disk.
+        # via hardlink or symlink when present to avoid re-downloading and duplicating 11.52 GB on disk.
         if [ ! -f ${lib.escapeShellArg plePath} ] && [ -f ${lib.escapeShellArg stockPlePath} ]; then
           if [ "$(${pkgs.coreutils}/bin/stat -c %s ${lib.escapeShellArg stockPlePath})" = "11520258240" ]; then
-            ${pkgs.coreutils}/bin/ln ${lib.escapeShellArg stockPlePath} ${lib.escapeShellArg plePath} || true
+            ${pkgs.coreutils}/bin/ln ${lib.escapeShellArg stockPlePath} ${lib.escapeShellArg plePath} 2>/dev/null \
+              || ${pkgs.coreutils}/bin/ln -s ${lib.escapeShellArg stockPlePath} ${lib.escapeShellArg plePath} \
+              || true
           fi
         fi
 
@@ -155,7 +162,7 @@
 
       services.llama-swap.settings.models.${modelId} = {
         name = "PolyStrata · Qwen4 35B-A3B Unbound v1.2 (IQ2_M)";
-        description = "35B-A3B MoE · Unbound v1.2 uncensored + CJK leak fix + 1207 MTP · 14.00 GB + 11.52 GB PLE · 128K q8_0 VMM KV · CPU elastic vision";
+        description = "35B-A3B MoE · Unbound v1.2 uncensored + CJK leak fix + 1207 MTP · 14.00 GB + 11.52 GB PLE · 256K BasinKV (sphere/wht_int4) · CPU elastic vision";
         inherit aliases;
         useModelName = modelId;
         proxy = "http://127.0.0.1:\${PORT}";
@@ -166,7 +173,8 @@
           quant = "IQ2_M";
           variant = "unbound-v1.2";
           mtp = true;
-          context = 131072;
+          basinkv = true;
+          context = 262144;
           vision = true;
         };
       }

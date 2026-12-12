@@ -151,6 +151,8 @@ in
                 "video"
                 "render"
               ];
+              # Allow CUDA pinned host allocations (e.g. PolyStrata BasinKV host KV tier).
+              LimitMEMLOCK = lib.mkDefault "infinity";
             };
 
             environment = {
