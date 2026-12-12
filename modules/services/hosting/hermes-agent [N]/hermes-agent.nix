@@ -191,12 +191,21 @@
           default = if cfg.telegramHomeChannel != "" then cfg.telegramHomeChannel else "1173067555";
           description = "Telegram chat ID for delivering Moltbook cron summaries.";
         };
+        enableBotScreen = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Enable Hermes Bot Screen (TigerVNC Xvnc + headless Xfce) and headed browser mode for the embedded Webapp live viewer.";
+        };
       };
 
       config = lib.mkIf cfg.enable {
         # Stable UID/GID for clean permissions across host/container boundaries.
         users.groups.hermes.gid = lib.mkDefault 61000;
         users.users.hermes.uid = lib.mkDefault 61000;
+
+        # Let dbus-run-session activate xfconfd and ensure DejaVu fonts exist for Bot Screen.
+        services.dbus.packages = lib.mkIf cfg.enableBotScreen [ pkgs.xfconf ];
+        fonts.packages = lib.mkIf cfg.enableBotScreen [ pkgs.dejavu_fonts ];
 
         services.hermes-agent = {
           enable = true;
@@ -211,6 +220,18 @@
               AGENT_BROWSER_EXECUTABLE_PATH = "${pkgs.chromium}/bin/chromium";
               BROWSER_EXECUTABLE_PATH = "${pkgs.chromium}/bin/chromium";
             }
+            // lib.optionalAttrs cfg.enableBotScreen {
+              XDG_DATA_DIRS = lib.concatStringsSep ":" [
+                "${pkgs.xfconf}/share"
+                "${pkgs.xfce4-panel}/share"
+                "${pkgs.xfwm4}/share"
+                "${pkgs.xfdesktop}/share"
+                "${pkgs.xfce4-settings}/share"
+                "${pkgs.adwaita-icon-theme}/share"
+                "${pkgs.hicolor-icon-theme}/share"
+                "/run/current-system/sw/share"
+              ];
+            }
             // lib.optionalAttrs (cfg.telegramAllowedUsers != [ ]) {
               TELEGRAM_ALLOWED_USERS = lib.concatStringsSep "," cfg.telegramAllowedUsers;
             }
@@ -218,16 +239,39 @@
               TELEGRAM_HOME_CHANNEL = cfg.telegramHomeChannel;
             };
 
-          extraPackages = with pkgs; [
-            chromium
-            curl
-            fd
-            git
-            jq
-            python3
-            ripgrep
-            uv
-          ];
+          extraPackages =
+            (with pkgs; [
+              chromium
+              curl
+              fd
+              git
+              jq
+              python3
+              ripgrep
+              uv
+            ])
+            ++ lib.optionals cfg.enableBotScreen (
+              with pkgs;
+              [
+                tigervnc
+                xfwm4
+                xfce4-panel
+                xfdesktop
+                xfce4-settings
+                xfce4-terminal
+                xfconf
+                dbus
+                xauth
+                xdpyinfo
+                setxkbmap
+                xprop
+                xsetroot
+                xset
+                xdotool
+                adwaita-icon-theme
+                hicolor-icon-theme
+              ]
+            );
 
           settings = {
             model = {
@@ -267,10 +311,13 @@
 
             browser = {
               executable_path = "${pkgs.chromium}/bin/chromium";
-              headless = true;
+              headed = cfg.enableBotScreen;
             };
 
             security.allow_private_urls = false;
+          }
+          // lib.optionalAttrs cfg.enableBotScreen {
+            bot_desktop.auto_start = true;
           }
           // lib.optionalAttrs (environmentHint != "") {
             agent.environment_hint = environmentHint;

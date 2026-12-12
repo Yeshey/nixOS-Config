@@ -3,6 +3,8 @@
   flake.modules.nixos.skyloft =
     { config, ... }:
     {
+      imports = [ inputs.self.modules.nixos.hermes-agent ];
+
       sops.secrets = {
         omniroute_api_key = { };
         moltbook_api_key = { };
@@ -19,7 +21,10 @@
 
       sops.templates."hermes.env" = {
         mode = "0400";
-        restartUnits = [ "container@hermes.service" ];
+        restartUnits = [
+          "hermes-moltbooker-setup.service"
+          "hermes-agent.service"
+        ];
         content = ''
           OMNIROUTE_API_KEY=${config.sops.placeholder.omniroute_api_key}
           MOLTBOOK_API_KEY=${config.sops.placeholder.moltbook_api_key}
@@ -37,52 +42,12 @@
         '';
       };
 
-      managedContainers.hermes = {
-        subnetIndex = 1;
-        anonymize = false;
-
-        selfRebuild = {
-          enable = true;
-          allowedUsers = [ "hermes" ];
-          pinnedInputs = [
-            inputs.hermes-agent
-            inputs.nix-minecraft
-            inputs.nix-luanti
-          ];
-        };
-
-        modules = [ inputs.self.modules.nixos.hermes-agent ];
-
-        extraConfig = {
-          services.hermes-agent-setup = {
-            publicUrl = "https://skyloft.tailb6874b.ts.net:8444";
-            telegramAllowedUsers = [ "1173067555" ];
-          };
-        };
-
-        # Exposed on host 127.0.0.1:9120 -> served externally via Tailscale Serve (:8444).
-        exposePorts = [
-          {
-            guestPort = 9120;
-            hostPort = 9120;
-          }
-        ];
-
-        # Opt-in host services bridged to 10.233.1.1:<port> inside the container.
-        hostServicePorts = [
-          { hostPort = 20128; } # OmniRoute
-          { hostPort = 11434; } # Ollama
-          { hostPort = 5564; }  # SearXNG
-        ];
-
-        persistentDirs = [ "/var/lib/hermes" ];
-
-        bindMounts."/run/hermes-secrets/hermes.env" = {
-          hostPath = config.sops.templates."hermes.env".path;
-          isReadOnly = true;
-        };
-
-        extraServiceAfter = [ "sops-nix.service" ];
+      # Served externally via Tailscale Serve (:8444 -> 127.0.0.1:9120).
+      services.hermes-agent-setup = {
+        environmentFile = config.sops.templates."hermes.env".path;
+        publicUrl = "https://skyloft.tailb6874b.ts.net:8444";
+        telegramAllowedUsers = [ "1173067555" ];
+        enableBotScreen = true;
       };
     };
 }
