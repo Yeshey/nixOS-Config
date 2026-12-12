@@ -17,6 +17,7 @@
         { appId = "sh.ppy.osu"; origin = "flathub"; }
         { appId = "dev.deedles.Trayscale"; origin = "flathub"; }
         { appId = "org.blender.Blender"; origin = "flathub"; }
+        { appId = "one.ablaze.floorp"; origin = "flathub"; }
       ];
     };
 }

@@ -23,7 +23,6 @@
           gparted
           baobab
           audacity
-          unstable.floorp-bin
           brave
           tor-browser
           qutebrowser
