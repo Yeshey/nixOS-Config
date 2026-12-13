@@ -65,7 +65,7 @@ in
           unstable.opencode
           # unstable.cursor-cli
           unstable.grok-build
-          # unstable.muse-code
+          unstable.muse-code
         ]);
       programs.htop.enable = true;
     };
