@@ -45,7 +45,7 @@
           AUTH_COOKIE_SECURE = "true";
         };
         serviceConfig = {
-          ExecStart = "${lib.getExe pkgs.unstable-small.omniroute} serve"; # VERIFY subcommand
+          ExecStart = "${lib.getExe pkgs.unstable.omniroute} serve"; # VERIFY subcommand
           EnvironmentFile = config.sops.templates."omniroute.env".path;
           User = "omniroute";
           Group = "omniroute";
