@@ -125,7 +125,7 @@ in
 
             "MinecraftPrismLauncherMainInstance" = {
               path       = "/home/${username}/.local/share/PrismLauncher/instances/MainInstance";
-              devices    = allDevices;
+              devices    = lib.remove "nixOS-arm-oracle" allDevices;
               versioning = myVersioning;
               ignorePatterns = [
                 "!/.minecraft/saves"

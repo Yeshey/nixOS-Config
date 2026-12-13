@@ -125,39 +125,147 @@ in
       '';
 
       clean = pkgs.writeShellScriptBin "clean" ''
-        echo "Cleaning Nix generations, Docker, Podman, and Flatpaks..."
+        set -euo pipefail
 
-        sudo sh -c '
-            nix-collect-garbage -d
-            nix-store --optimise
-            nix-store --gc
-            echo "Stray roots:"
-            nix-store --gc --print-roots | egrep -v "^(/nix/var|/run/current-system|/run/booted-system|/proc|\{memory|\{censored)"
-            
-            if command -v flatpak &> /dev/null; then
-              flatpak uninstall --unused -y
-            fi
+        OPTIMISE=0
+        FULL_BALANCE=0
+        for arg in "$@"; do
+          case "$arg" in
+            --optimise|--optimize) OPTIMISE=1 ;;
+            --full-balance) FULL_BALANCE=1 ;;
+            -h|--help)
+              cat <<'EOF'
+Usage: clean [OPTIONS]
 
-            if command -v docker &> /dev/null; then
-              ${pkgs.docker}/bin/docker system prune --volumes --force
-            fi
+Cleans old Nix generations, Docker/Podman/Flatpak data, systemd journals,
+coredumps, safe user caches, and runs a quick Btrfs balance if root is Btrfs.
 
-            if command -v podman &> /dev/null; then
-              ${pkgs.podman}/bin/podman system prune -a -f
-            fi
+Options:
+  --optimise       Also run nix-store --optimise (slow: hashes entire /nix/store)
+  --full-balance   Run an unbounded Btrfs balance (-dusage=50 -musage=50) instead of bounded
+  -h, --help       Show this help message
+EOF
+              exit 0
+              ;;
+            *)
+              echo "Unknown option: $arg (use --help)" >&2
+              exit 1
+              ;;
+          esac
+        done
 
-            if command -v nh &> /dev/null; then
-              ${pkgs.nh}/bin/nh clean all
-            fi
-        '
-
-        # User-level clean
-        nix-collect-garbage -d
-        if command -v nh &> /dev/null; then
-          ${pkgs.nh}/bin/nh clean all
+        echo "=== Disk usage before ==="
+        df -h /
+        if [ "$(stat -f -c %T / 2>/dev/null || true)" = "btrfs" ] && command -v btrfs >/dev/null 2>&1; then
+          sudo btrfs filesystem usage / | grep -E "Device allocated|Device unallocated|Used:|Free \(estimated\)|Data,|Metadata," || true
         fi
 
-        echo "Cleanup complete. Reboot recommended to clear boot entries."
+        echo ""
+        echo "=== [1/7] Nix garbage collection ==="
+        if command -v nh >/dev/null 2>&1; then
+          # Clean current user's old generations without duplicating the store GC pass
+          if [ "$EUID" -ne 0 ]; then
+            nh clean user --no-gc || true
+          fi
+          NH_FLAGS=()
+          if [ "$OPTIMISE" -eq 1 ]; then
+            echo "(--optimise requested: nix-store --optimise will run after GC; this can take several minutes)"
+            NH_FLAGS+=(--optimise)
+          fi
+          sudo nh clean all "''${NH_FLAGS[@]}"
+        else
+          if [ "$EUID" -ne 0 ]; then
+            nix-env --delete-generations old 2>/dev/null || true
+          fi
+          sudo nix-collect-garbage -d
+          if [ "$OPTIMISE" -eq 1 ]; then
+            echo "Running nix-store --optimise (scans entire /nix/store; may take several minutes)..."
+            sudo nix-store --optimise
+          fi
+        fi
+        if [ "$OPTIMISE" -eq 0 ]; then
+          echo "Note: skipped slow nix-store --optimise (pass --optimise to run full store deduplication)."
+        fi
+
+        echo ""
+        echo "=== [2/7] Checking stray GC roots & orphaned container profiles ==="
+        sudo nix-store --gc --print-roots \
+          | grep -Ev "^(/nix/var|/run/current-system|/run/booted-system|/proc|\{memory|\{censored)" \
+          || echo "None."
+        if [ -d /nix/var/nix/profiles/per-container ]; then
+          for cdir in /nix/var/nix/profiles/per-container/*; do
+            [ -e "$cdir" ] || continue
+            cname="$(basename "$cdir")"
+            if ! systemctl list-unit-files "container@''${cname}.service" 2>/dev/null | grep -q "container@''${cname}.service"; then
+              echo "WARNING: Orphaned container profile found: $cdir (no container@''${cname}.service unit)."
+              echo "         If no longer needed, remove it and its /nix/var/nix/gcroots/auto symlink, then re-run clean."
+            fi
+          done
+        fi
+
+        echo ""
+        echo "=== [3/7] Docker, Podman & Flatpak ==="
+        if command -v docker >/dev/null 2>&1 && systemctl is-active --quiet docker.service 2>/dev/null; then
+          sudo docker system prune -a --volumes --force
+        fi
+        if command -v podman >/dev/null 2>&1; then
+          sudo podman system prune -a -f || true
+        fi
+        if command -v flatpak >/dev/null 2>&1; then
+          sudo flatpak uninstall --unused -y || true
+        fi
+
+        echo ""
+        echo "=== [4/7] Systemd journal & coredumps ==="
+        sudo journalctl --vacuum-size=200M || true
+        if [ -d /var/lib/systemd/coredump ]; then
+          sudo rm -rf /var/lib/systemd/coredump/*
+        fi
+
+        echo ""
+        echo "=== [5/7] Safe user caches ==="
+        if [ -n "''${HOME:-}" ] && [ "$HOME" != "/root" ]; then
+          rm -rf \
+            "$HOME/.npm/_cacache" \
+            "$HOME/.npm/_npx" \
+            "$HOME/.npm/_logs" \
+            "$HOME/.cache/pip" \
+            "$HOME/.cache/mesa_shader_cache" \
+            "$HOME/.cache/nix/eval-cache-v"* \
+            "$HOME/.cache/nix/tarball-cache-v"* 2>/dev/null || true
+        fi
+
+        echo ""
+        echo "=== [6/7] Btrfs balance ==="
+        if [ "$(stat -f -c %T / 2>/dev/null || true)" = "btrfs" ] && command -v btrfs >/dev/null 2>&1; then
+          sudo btrfs balance start -dusage=0 / || true
+          if [ "$FULL_BALANCE" -eq 1 ]; then
+            echo "Running full Btrfs balance (-dusage=50, -musage=50)..."
+            sudo btrfs balance start -dusage=50 / || true
+            sudo btrfs balance start -musage=50 / || true
+          else
+            echo "Running bounded Btrfs balance (-dusage=50 -dlimit=15, -musage=50 -mlimit=5)..."
+            sudo btrfs balance start -dusage=50 -dlimit=15 / || true
+            sudo btrfs balance start -musage=50 -mlimit=5 / || true
+          fi
+        else
+          echo "Root filesystem is not Btrfs; skipping."
+        fi
+
+        echo ""
+        echo "=== [7/7] Disk usage after ==="
+        df -h /
+        if [ "$(stat -f -c %T / 2>/dev/null || true)" = "btrfs" ] && command -v btrfs >/dev/null 2>&1; then
+          sudo btrfs filesystem usage / | grep -E "Device allocated|Device unallocated|Used:|Free \(estimated\)|Data,|Metadata," || true
+        fi
+
+        if [ -e /run/booted-system ] && [ -e /run/current-system ] && \
+           [ "$(readlink -f /run/booted-system)" != "$(readlink -f /run/current-system)" ]; then
+          echo ""
+          echo "Note: /run/booted-system differs from /run/current-system."
+          echo "      Reboot and run 'clean' again to free the old booted system generation."
+        fi
+        echo "Cleanup complete."
       '';
     in
     {

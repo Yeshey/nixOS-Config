@@ -75,5 +75,12 @@
         keep-outputs = true
       '';
 
+      services.journald.extraConfig = lib.mkDefault ''
+        SystemMaxUse=250M
+        MaxRetentionSec=14day
+      '';
+
+      systemd.coredump.settings.Coredump.MaxUse = lib.mkDefault "200M";
+
     };
 }

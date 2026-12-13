@@ -16,10 +16,14 @@
         else
           "http://${host}.tailb6874b.ts.net:${toString p}";
 
-      ollamaEndpoints = [
-        { url = hostUrl "skyloft" ollamaPort; prefix = "skyloft-ollama/"; }
-        { url = hostUrl "hyrulecastle" ollamaPort; prefix = "hyrulecastle-ollama/"; }
-      ];
+      ollamaEndpoints =
+        lib.optional (config.services.ollama.enable && hostName != "hyrulecastle") {
+          url = "http://127.0.0.1:${toString ollamaPort}";
+          prefix = "${hostName}-ollama/";
+        }
+        ++ [
+          { url = hostUrl "hyrulecastle" ollamaPort; prefix = "hyrulecastle-ollama/"; }
+        ];
 
       openaiEndpoints = [
         { url = "https://integrate.api.nvidia.com/v1"; key = config.sops.placeholder."nvidia_nim_api_key"; prefix = "nvidiaAPI/"; }
@@ -42,9 +46,8 @@
         );
     in
     {
-      imports = [
-        inputs.self.modules.nixos.ollama
-      ];
+      # Local Ollama is optional: hosts that want local Ollama import
+      # inputs.self.modules.nixos.ollama (or ollama-cuda) directly.
 
       networking.firewall.trustedInterfaces = [ "tailscale0" ];
 

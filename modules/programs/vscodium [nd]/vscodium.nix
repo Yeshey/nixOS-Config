@@ -8,7 +8,7 @@
     }; 
 
   flake.modules.homeManager.vscodium =
-    { pkgs, config, ... }:
+    { pkgs, config, lib, ... }:
     let
       ngram-en-pkg = inputs.nix-languagetool-ngram.packages.${pkgs.stdenv.hostPlatform.system}.ngrams-en;
       ngram-en = "${ngram-en-pkg}/share/languagetool/ngrams";
@@ -16,9 +16,15 @@
       nixDepsDir = ".local/share/vscodium-nix-deps";
     in
     {
+      imports = [
+        inputs.self.modules.homeManager.languagetool-ngram
+      ];
+
       config = {
         home.file."${nixDepsDir}/ltex-ls-plus".source = pkgs.ltex-ls-plus;
-        home.file."${nixDepsDir}/ngram-en".source = ngram-en;
+        home.file."${nixDepsDir}/ngram-en" = lib.mkIf config.programs.languagetool-ngram.enable {
+          source = ngram-en;
+        };
 
         programs.vscodium = {
           enable = true;

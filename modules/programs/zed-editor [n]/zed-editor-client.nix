@@ -1,12 +1,16 @@
 { inputs, ... }:
 {
   flake.modules.homeManager.zed-editor-client =
-    { pkgs, ... }:
+    { pkgs, config, lib, ... }:
     let
       ngram-en-pkg = inputs.nix-languagetool-ngram.packages.${pkgs.stdenv.hostPlatform.system}.ngrams-en;
       ngram-en = "${ngram-en-pkg}/share/languagetool/ngrams";
     in
     {
+      imports = [
+        inputs.self.modules.homeManager.languagetool-ngram
+      ];
+
       home.packages = with pkgs; [
         nil
         nixfmt
@@ -52,6 +56,7 @@
                   language = "en-US";
                   additionalRules = {
                     enablePickyRules = true;
+                  } // lib.optionalAttrs config.programs.languagetool-ngram.enable {
                     languageModel = "${ngram-en}";
                   };
                 };

@@ -29,6 +29,7 @@
       luanti-server
       # jupyter
       open-webui
+      # ollama
       t3code
       omniroute
       # openhands
@@ -40,7 +41,7 @@
       owntracks
       managed-containers
       # arcane
-      kubo
+      # kubo
       minecraft
     ];
     home-manager.sharedModules = [
@@ -160,5 +161,7 @@
 
     networking.hostName = "skyloft"; 
   };
-  flake.modules.homeManager.skyloft = { };
+  flake.modules.homeManager.skyloft = {
+    programs.languagetool-ngram.enable = false;
+  };
 }

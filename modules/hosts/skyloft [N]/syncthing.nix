@@ -8,6 +8,7 @@
   flake.modules.nixos.skyloft = { lib, ... }: {
     services.syncthing = {
       guiAddress = "0.0.0.0:8384";
+      settings.folders."MinecraftPrismLauncherMainInstance".enable = false;
       # I don't want to sync everything anymore
       # settings = {
       #   folders = {
