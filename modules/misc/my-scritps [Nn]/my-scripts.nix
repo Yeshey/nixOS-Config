@@ -154,6 +154,30 @@ EOF
           esac
         done
 
+        SUDO_KEEPALIVE_PID=""
+        cleanup_sudo() {
+          if [ -n "$SUDO_KEEPALIVE_PID" ]; then
+            kill "$SUDO_KEEPALIVE_PID" 2>/dev/null || true
+          fi
+        }
+        trap cleanup_sudo EXIT
+
+        # Authenticate once up front and keep the sudo ticket alive so long GC /
+        # Btrfs balance passes don't stall waiting for a second password prompt.
+        if [ "$EUID" -ne 0 ]; then
+          sudo -v
+          (
+            trap 'kill "''${SLEEP_PID:-}" 2>/dev/null || true; exit 0' TERM INT
+            while kill -0 "$$" 2>/dev/null; do
+              sleep 60 &
+              SLEEP_PID=$!
+              wait "$SLEEP_PID" 2>/dev/null || true
+              sudo -n -v 2>/dev/null || exit 0
+            done
+          ) </dev/null >/dev/null 2>&1 &
+          SUDO_KEEPALIVE_PID=$!
+        fi
+
         echo "=== Disk usage before ==="
         df -h /
         if [ "$(stat -f -c %T / 2>/dev/null || true)" = "btrfs" ] && command -v btrfs >/dev/null 2>&1; then
@@ -163,27 +187,25 @@ EOF
         echo ""
         echo "=== [1/7] Nix garbage collection ==="
         if command -v nh >/dev/null 2>&1; then
-          # Clean current user's old generations without duplicating the store GC pass
+          # Clean current user's old generations & gcroots without running GC yet
           if [ "$EUID" -ne 0 ]; then
             nh clean user --no-gc || true
           fi
-          NH_FLAGS=()
-          if [ "$OPTIMISE" -eq 1 ]; then
-            echo "(--optimise requested: nix-store --optimise will run after GC; this can take several minutes)"
-            NH_FLAGS+=(--optimise)
-          fi
-          sudo nh clean all "''${NH_FLAGS[@]}"
+          # Use --no-gc because `nh clean all` invokes `nix store gc` without -v,
+          # whose TTY progress-bar logger hides all deletion output until GC ends.
+          sudo nh clean all --no-gc
+          echo "Running Nix store garbage collection..."
+          sudo nix-store --gc
         else
           if [ "$EUID" -ne 0 ]; then
             nix-env --delete-generations old 2>/dev/null || true
           fi
           sudo nix-collect-garbage -d
-          if [ "$OPTIMISE" -eq 1 ]; then
-            echo "Running nix-store --optimise (scans entire /nix/store; may take several minutes)..."
-            sudo nix-store --optimise
-          fi
         fi
-        if [ "$OPTIMISE" -eq 0 ]; then
+        if [ "$OPTIMISE" -eq 1 ]; then
+          echo "Running nix-store --optimise (scans entire /nix/store; may take several minutes)..."
+          sudo nix-store --optimise -v
+        else
           echo "Note: skipped slow nix-store --optimise (pass --optimise to run full store deduplication)."
         fi
 
