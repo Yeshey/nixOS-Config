@@ -41,7 +41,7 @@
       owntracks
       managed-containers
       # arcane
-      # kubo
+      kubo
       minecraft
     ];
     home-manager.sharedModules = [
