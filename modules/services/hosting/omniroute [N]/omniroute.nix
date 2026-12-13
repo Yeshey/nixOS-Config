@@ -3,6 +3,7 @@
     { pkgs, lib, config, ... }:
     let
       port = 20128;
+      ipv6ProxyPort = 20129;
       dataDir = "/var/lib/omniroute";
     in
     {
@@ -31,10 +32,60 @@
         "Z ${dataDir}/data - omniroute omniroute -"
       ];
 
+      # Loopback HTTP CONNECT proxy that forces IPv6-first egress for dual-stack hosts.
+      # Meta (api.meta.ai) filters skyloft's IPv4 (returns empty /v1/models and 404
+      # on inference) while allowing skyloft's IPv6; OmniRoute otherwise forces IPv4
+      # via --dns-result-order=ipv4first and undici DNS pinning.
+      services.sing-box = {
+        enable = true;
+        settings = {
+          log = {
+            level = "warn";
+            timestamp = true;
+          };
+          dns = {
+            servers = [
+              {
+                type = "local";
+                tag = "local-dns";
+              }
+            ];
+          };
+          inbounds = [
+            {
+              type = "http";
+              tag = "omniroute-http-in";
+              listen = "127.0.0.1";
+              listen_port = ipv6ProxyPort;
+            }
+          ];
+          outbounds = [
+            {
+              type = "direct";
+              tag = "direct";
+            }
+          ];
+          route = {
+            default_domain_resolver = {
+              server = "local-dns";
+              strategy = "prefer_ipv6";
+            };
+            rules = [
+              {
+                action = "resolve";
+                server = "local-dns";
+                strategy = "prefer_ipv6";
+              }
+            ];
+            final = "direct";
+          };
+        };
+      };
+
       systemd.services.omniroute = {
         wantedBy = [ "multi-user.target" ];
-        after = [ "network-online.target" ];
-        wants = [ "network-online.target" ];
+        after = [ "network-online.target" "sing-box.service" ];
+        wants = [ "network-online.target" "sing-box.service" ];
         environment = {
           HOME = dataDir;
           DATA_DIR = "${dataDir}/data";
