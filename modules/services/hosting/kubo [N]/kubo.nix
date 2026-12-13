@@ -37,6 +37,13 @@
           Addresses = {
             API     = "/ip4/0.0.0.0/tcp/${toString port}";
             Gateway = "/ip4/0.0.0.0/tcp/${toString gatewayPort}";
+            AppendAnnounce = [
+              "/ip4/143.47.53.175/tcp/4001"
+              "/ip4/143.47.53.175/tcp/${toString wsPort}/ws"
+              "/ip4/143.47.53.175/udp/4001/quic-v1"
+              "/ip4/143.47.53.175/udp/4001/quic-v1/webtransport"
+              "/ip4/143.47.53.175/udp/4001/webrtc-direct"
+            ];
             Swarm = [
               "/ip4/0.0.0.0/tcp/4001"
               "/ip6/::/tcp/4001"
@@ -51,12 +58,66 @@
             ];
           };
           AutoTLS.Enabled = true;
-          Swarm.RelayService.Enabled = true;
+          Swarm = {
+            RelayService.Enabled = true;
+            # Allow localhost (Tailscale Serve WSS proxy on :8453 -> 127.0.0.1:4002)
+            # and Tailscale CGNAT (100.64.0.0/10) peers instead of dropping them.
+            AddrFilters = [
+              "/ip4/10.0.0.0/ipcidr/8"
+              "/ip4/169.254.0.0/ipcidr/16"
+              "/ip4/172.16.0.0/ipcidr/12"
+              "/ip4/192.0.0.0/ipcidr/24"
+              "/ip4/192.0.2.0/ipcidr/24"
+              "/ip4/192.168.0.0/ipcidr/16"
+              "/ip4/198.18.0.0/ipcidr/15"
+              "/ip4/198.51.100.0/ipcidr/24"
+              "/ip4/203.0.113.0/ipcidr/24"
+              "/ip4/240.0.0.0/ipcidr/4"
+              "/ip6/100::/ipcidr/64"
+              "/ip6/2001:2::/ipcidr/48"
+              "/ip6/2001:db8::/ipcidr/32"
+              "/ip6/fc00::/ipcidr/7"
+              "/ip6/fe80::/ipcidr/10"
+            ];
+          };
           Pubsub = {
             Enabled = true;
             Router = "gossipsub";
           };
           Experimental.Libp2pStreamMounting = true;
+        };
+      };
+
+      # Durable Tank2Tank gossipsub topic subscription keeper so Kubo always
+      # forwards discovery + game bootstrap topics across reboots with zero
+      # external checkout or ad-hoc shell scripts.
+      systemd.services.tank2tank-pubsub-forward = {
+        description = "Tank2Tank: keep Kubo subscribed to game discovery/gossipsub topics";
+        after = [ "ipfs.service" ];
+        requires = [ "ipfs.service" ];
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig = {
+          Type = "simple";
+          User = "ipfs";
+          Group = "ipfs";
+          Restart = "always";
+          RestartSec = "3s";
+          ExecStart = pkgs.writeShellScript "tank2tank-pubsub-forward" ''
+            set -euo pipefail
+            IPFS="${pkgs.unstable.kubo}/bin/ipfs"
+            API="/ip4/127.0.0.1/tcp/${toString port}"
+            # Wait briefly for Kubo RPC to accept requests
+            for _ in $(seq 1 30); do
+              if "$IPFS" --api "$API" id >/dev/null 2>&1; then
+                break
+              fi
+              sleep 1
+            done
+            trap 'kill 0 2>/dev/null || true' EXIT INT TERM
+            "$IPFS" --api "$API" pubsub sub "tank2tank/v1" >/dev/null &
+            "$IPFS" --api "$API" pubsub sub "_peer-discovery._p2p._pubsub" >/dev/null &
+            wait -n
+          '';
         };
       };
 
