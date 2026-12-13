@@ -1130,6 +1130,23 @@
         "type": "github"
       }
     },
+    "nixpkgs-t3code": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797112308,
+        "narHash": "sha256-UtV3eZa68OjTlDBPnscP4OF9dl9UUHWoz6ehQlk/1YI=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "4c57be71daa852a5834c06c25f056ea680aa8556",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "pull/589125/head",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "nixpkgs-unstable": {
       "locked": {
         "lastModified": 1796840808,
@@ -1657,6 +1674,7 @@
         "nixos-upgrade-on-shutdown": "nixos-upgrade-on-shutdown",
         "nixpkgs": "nixpkgs_9",
         "nixpkgs-darwin": "nixpkgs-darwin",
+        "nixpkgs-t3code": "nixpkgs-t3code",
         "nixpkgs-unstable": "nixpkgs-unstable",
         "nixpkgs-unstable-small": "nixpkgs-unstable-small",
         "nixpkgs-zswap": "nixpkgs-zswap",
