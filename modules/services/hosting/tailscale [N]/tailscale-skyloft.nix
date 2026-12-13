@@ -5,7 +5,7 @@
     let
       hostname = "skyloft.tailb6874b.ts.net";
 
-      # Add HTTPS services here: external port -> local backend.
+      # Add HTTPS proxy services here: external port -> local backend.
       httpsServices = {
         "8443" = "http://127.0.0.1:3000";  # Forgejo
         "8444" = "http://127.0.0.1:9120";  # Hermes Agent Webapp
@@ -17,15 +17,27 @@
         "9444" = "http://127.0.0.1:2998";  # code-server
       };
 
+      # Add HTTPS static file/directory services here: external port -> local path.
+      httpsStaticPaths = {
+        "8450" = "/home/yeshey/Documents/HillClimbBolsa-reports"; # HillClimbBolsa daily HTML reports
+      };
+
       serveConfig = pkgs.writeText "skyloft-tailscale-serve.json" (
         builtins.toJSON {
-          TCP = lib.mapAttrs (_: _: { HTTPS = true; }) httpsServices;
-          Web = lib.mapAttrs' (
-            port: backend:
-            lib.nameValuePair "${hostname}:${port}" {
-              Handlers."/".Proxy = backend;
-            }
-          ) httpsServices;
+          TCP = lib.mapAttrs (_: _: { HTTPS = true; }) (httpsServices // httpsStaticPaths);
+          Web =
+            (lib.mapAttrs' (
+              port: backend:
+              lib.nameValuePair "${hostname}:${port}" {
+                Handlers."/".Proxy = backend;
+              }
+            ) httpsServices)
+            // (lib.mapAttrs' (
+              port: dirPath:
+              lib.nameValuePair "${hostname}:${port}" {
+                Handlers."/".Path = dirPath;
+              }
+            ) httpsStaticPaths);
         }
       );
 

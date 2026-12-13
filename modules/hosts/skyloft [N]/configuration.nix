@@ -54,7 +54,26 @@
       github-desktop
     ];
 
-    services.t3code.tailscaleServePort = 8445;
+    services.t3code = {
+      tailscaleServePort = 8445;
+      extraPath = [ "${pkgs.uv}/bin" ];
+    };
+
+    # Secrets consumed by T3 Code workflows & HillClimbBolsa judge (runs as yeshey)
+    sops.secrets = {
+      "t3coder_bot" = {
+        owner = "yeshey";
+        mode = "0400";
+      };
+      "alpaca_paper_key" = {
+        owner = "yeshey";
+        mode = "0400";
+      };
+      "alpaca_paper_secret" = {
+        owner = "yeshey";
+        mode = "0400";
+      };
+    };
 
     restic-rclone-backups.jobs.servers = {
       enable           = true;
