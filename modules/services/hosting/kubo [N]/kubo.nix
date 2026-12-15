@@ -57,6 +57,20 @@
               "/ip6/::/udp/4001/webrtc-direct"
             ];
           };
+          # skyloft sits behind Oracle Cloud VCN NAT (host private IP
+          # 10.0.0.184, public 143.47.53.175 via VCN route — the :4001
+          # ports are NOT port-forwarded, AutoNAT dialbacks to the IPv4
+          # announce addr always fail). AutoNAT therefore reports
+          # ReachabilityPrivate forever, and go-libp2p only starts the
+          # circuit-v2 relay service (which registers the /hop handler)
+          # on ReachabilityPublic — so `/libp2p/circuit/relay/0.2.0/hop`
+          # was never advertised (QA: 6 consecutive audits, GAP-1 strict
+          # prod-hop leg unprovable), even though IPv6 :4001 IS openly
+          # reachable. Force public reachability (verified live:
+          # hyrulecastle + local probes reach the IPv6 swarm addr) so
+          # the relay service + /hop come up durably. Same knob Kubo's
+          # own circuit-relay sharness test uses.
+          Internal.Libp2pForceReachability = "public";
           AutoTLS.Enabled = true;
           Swarm = {
             RelayService.Enabled = true;
