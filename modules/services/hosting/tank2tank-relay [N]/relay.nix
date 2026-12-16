@@ -13,7 +13,13 @@
     { pkgs, lib, ... }:
     let
       relayPkg = pkgs.local.tank2tank-relay;
+      # Oracle Cloud VCN 1:1 NATs the public IPv4 to the private NIC address
+      # (enp0s6 = 10.0.0.184); it is not assigned to any local interface, so
+      # listener bind directives must use the private IP. The site address
+      # stays the public IP so Caddy/ACME issues the cert for 143.47.53.175.
       ipv4 = "143.47.53.175";
+      privateIpv4 = "10.0.0.184";
+      # The public IPv6 address IS assigned directly to enp0s6.
       ipv6 = "2603:c027:8700:c37e:0:531d:cd87:4b3f";
     in
     {
@@ -89,7 +95,7 @@
 
         virtualHosts.${ipv4} = {
           extraConfig = ''
-            bind ${ipv4}
+            bind ${privateIpv4}
             tls {
               issuer acme {
                 profile shortlived
