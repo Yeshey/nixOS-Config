@@ -43,6 +43,15 @@
               "/ip4/143.47.53.175/udp/4001/quic-v1"
               "/ip4/143.47.53.175/udp/4001/quic-v1/webtransport"
               "/ip4/143.47.53.175/udp/4001/webrtc-direct"
+              # Tank2Tank browser relay port (was the dedicated go-libp2p
+              # daemon; Kubo now serves it directly). OCI VCN has ingress
+              # for UDP 4101 (v4+v6) but NOT IPv4 UDP 4001, which is why
+              # the udp/4001 IPv4 announce above is dropped in transit
+              # (BUG-23) while 4101 dials land.
+              "/ip4/143.47.53.175/udp/4101/quic-v1/webtransport"
+              "/ip4/143.47.53.175/udp/4101/webrtc-direct"
+              "/ip6/2603:c027:8700:c37e:0:531d:cd87:4b3f/udp/4101/quic-v1/webtransport"
+              "/ip6/2603:c027:8700:c37e:0:531d:cd87:4b3f/udp/4101/webrtc-direct"
             ];
             Swarm = [
               "/ip4/0.0.0.0/tcp/4001"
@@ -55,6 +64,10 @@
               "/ip6/::/udp/4001/quic-v1"
               "/ip6/::/udp/4001/quic-v1/webtransport"
               "/ip6/::/udp/4001/webrtc-direct"
+              "/ip4/0.0.0.0/udp/4101/quic-v1/webtransport"
+              "/ip6/::/udp/4101/quic-v1/webtransport"
+              "/ip4/0.0.0.0/udp/4101/webrtc-direct"
+              "/ip6/::/udp/4101/webrtc-direct"
             ];
           };
           # skyloft sits behind Oracle Cloud VCN NAT (host private IP
@@ -73,7 +86,28 @@
           Internal.Libp2pForceReachability = "public";
           AutoTLS.Enabled = true;
           Swarm = {
-            RelayService.Enabled = true;
+            # Tank2Tank Circuit Relay v2 capacity (replaces the dedicated
+            # go-libp2p relay daemon; values mirror its proven prod caps).
+            # Kubo defaults cap reservations at 128 — past that browsers
+            # join via gossip mesh but direct-WebRTC upgrades stop.
+            # ResourceMgr needs no override: Kubo's computed defaults
+            # scale with RAM/FDs and auto-raise System.ConnsInbound to
+            # >= 2x ConnMgr.HighWater (live-verified: ConnsInbound 11982,
+            # FD 262143 on this 24 GiB host).
+            RelayService = {
+              Enabled = true;
+              MaxReservations = 3000;
+              MaxReservationsPerIP = 128;
+              MaxReservationsPerASN = 512;
+              MaxCircuits = 16;
+              ReservationTTL = "1h";
+              BufferSize = 2048;
+            };
+            ConnMgr = {
+              LowWater = 2000;
+              HighWater = 4500;
+              GracePeriod = "1m";
+            };
             # Allow localhost (Tailscale Serve WSS proxy on :8453 -> 127.0.0.1:4002)
             # and Tailscale CGNAT (100.64.0.0/10) peers instead of dropping them.
             AddrFilters = [
@@ -135,9 +169,53 @@
         };
       };
 
+      # Pin the effective FD ceiling explicitly (matches the live
+      # process limit) so a nixpkgs unit-default change cannot strand
+      # the raised ConnMgr/relay caps below the process limit.
+      systemd.services.ipfs.serviceConfig.LimitNOFILE = 524288;
+
+      # Public WSS terminator for browsers (was the Go relay's Caddy):
+      # LE shortlived IP certs on :443 -> Kubo WS swarm 127.0.0.1:4002.
+      # Oracle VCN 1:1 NATs the public IPv4 to 10.0.0.184 (not assigned
+      # locally), so the v4 vhost binds the private NIC IP while the
+      # site address stays public for ACME. IPv6 is assigned directly.
+      services.caddy = {
+        enable = true;
+
+        globalConfig = ''
+          default_sni 143.47.53.175
+        '';
+
+        virtualHosts."143.47.53.175" = {
+          extraConfig = ''
+            bind 10.0.0.184
+            tls {
+              issuer acme {
+                profile shortlived
+                disable_tlsalpn_challenge
+              }
+            }
+            reverse_proxy 127.0.0.1:${toString wsPort}
+          '';
+        };
+
+        virtualHosts."[2603:c027:8700:c37e:0:531d:cd87:4b3f]" = {
+          extraConfig = ''
+            bind 2603:c027:8700:c37e:0:531d:cd87:4b3f
+            tls {
+              issuer acme {
+                profile shortlived
+                disable_tlsalpn_challenge
+              }
+            }
+            reverse_proxy 127.0.0.1:${toString wsPort}
+          '';
+        };
+      };
+
       networking.firewall = {
-        allowedTCPPorts = [ gatewayPort 4001 wsPort ];
-        allowedUDPPorts = [ 4001 ];
+        allowedTCPPorts = [ gatewayPort 4001 wsPort 80 443 ];
+        allowedUDPPorts = [ 4001 4101 ];
         interfaces.tailscale0.allowedTCPPorts = [ port gatewayPort 4001 wsPort ];
       };
 

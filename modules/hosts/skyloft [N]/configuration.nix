@@ -42,7 +42,6 @@
       managed-containers
       # arcane
       kubo
-      tank2tank-relay
       minecraft
     ];
     home-manager.sharedModules = [
