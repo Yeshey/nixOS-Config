@@ -85,6 +85,11 @@
           # own circuit-relay sharness test uses.
           Internal.Libp2pForceReachability = "public";
           AutoTLS.Enabled = true;
+          # Client-only DHT mode: skyloft's Kubo only needs to pin/provide
+          # Tank2Tank CIDs and act as a Circuit Relay v2 / GossipSub bootstrap
+          # for browsers — serving full public Amino DHT routing filled ~3,970
+          # of 4,500 ConnMgr slots and burned ~5.7 GiB RAM + ~44% of 1 ARM core.
+          Routing.Type = "dhtclient";
           Swarm = {
             # Tank2Tank Circuit Relay v2 capacity (replaces the dedicated
             # go-libp2p relay daemon; values mirror its proven prod caps).
@@ -103,8 +108,11 @@
               ReservationTTL = "1h";
               BufferSize = 2048;
             };
+            # Keep LowWater modest (300) so idle DHT peers don't sit at 4,000
+            # connections, while HighWater = 4500 gives full burst headroom for
+            # Tank2Tank browser joiners + active greeters.
             ConnMgr = {
-              LowWater = 2000;
+              LowWater = 300;
               HighWater = 4500;
               GracePeriod = "1m";
             };
