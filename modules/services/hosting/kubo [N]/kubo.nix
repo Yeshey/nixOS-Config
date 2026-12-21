@@ -136,11 +136,13 @@
         };
       };
 
-      # Durable Tank2Tank gossipsub topic subscription keeper so Kubo always
-      # forwards discovery + game bootstrap topics across reboots with zero
-      # external checkout or ad-hoc shell scripts.
+      # Durable Tank2Tank gossipsub topic subscription keeper so Kubo forwards
+      # ONLY low-rate control (`tank2tank/ctrl/v1`: greeters, peer intros, signed
+      # upgrade manifests) and peer-discovery (`_peer-discovery._p2p._pubsub`)
+      # across reboots — keeping 20 Hz gameplay (`tank2tank/v1` + spatial shards)
+      # strictly browser-to-browser with zero gameplay load on skyloft.
       systemd.services.tank2tank-pubsub-forward = {
-        description = "Tank2Tank: keep Kubo subscribed to game discovery/gossipsub topics";
+        description = "Tank2Tank: keep Kubo subscribed to control & discovery gossipsub topics";
         after = [ "ipfs.service" ];
         requires = [ "ipfs.service" ];
         wantedBy = [ "multi-user.target" ];
@@ -162,7 +164,7 @@
               sleep 1
             done
             trap 'kill 0 2>/dev/null || true' EXIT INT TERM
-            "$IPFS" --api "$API" pubsub sub "tank2tank/v1" >/dev/null &
+            "$IPFS" --api "$API" pubsub sub "tank2tank/ctrl/v1" >/dev/null &
             "$IPFS" --api "$API" pubsub sub "_peer-discovery._p2p._pubsub" >/dev/null &
             wait -n
           '';
