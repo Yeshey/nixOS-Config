@@ -68,7 +68,7 @@
       inputs.nixpkgs.follows = "nixpkgs-unstable";
     };
     nix-on-droid = {
-      url = "github:Yeshey/nix-on-droid/release-24.05";
+      url = "github:nix-community/nix-on-droid/release-24.05";
       inputs.home-manager.follows = "home-manager";
     };
     nixos-hardware.url = "github:NixOS/nixos-hardware";

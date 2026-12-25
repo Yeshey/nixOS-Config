@@ -16,3 +16,8 @@ Host oracle
   User yeshey
   StrictHostKeyChecking no
   UserKnownHostsFile /dev/null
+
+Host phone oneplus-13
+  HostName oneplus-13
+  User nix-on-droid
+  Port 8022

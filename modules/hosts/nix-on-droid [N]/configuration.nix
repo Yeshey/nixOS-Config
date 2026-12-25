@@ -14,8 +14,15 @@
     {
       imports = with inputs.self.modules.nixOnDroid; [
         sshd-droid
+        proot-fix
         # root-droid
       ];
+
+      nix.extraOptions = ''
+        experimental-features = nix-command flakes pipe-operators
+      '';
+      nix.nixPath = [ "nixpkgs=flake:nixpkgs" ];
+      nix.registry.nixpkgs.flake = inputs.nixpkgs;
 
       nix.substituters = [
         "https://install.determinate.systems"
