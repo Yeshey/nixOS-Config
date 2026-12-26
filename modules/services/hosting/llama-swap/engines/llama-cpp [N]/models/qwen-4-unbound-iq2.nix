@@ -66,7 +66,7 @@
           --no-mmproj \
           -fit off --no-warmup \
           --load-mode mmap --lazy-mode on ${lib.optionalString cudaEnabled "-ngl 99 -cmoe --no-op-offload -ot per_layer_token_embd=CPU"} \
-          -c 131072 -np 1 \
+          -c 163840 -np 1 \
           -b 2048 -ub 512 \
           -ctk q8_0 -ctv q8_0 \
           --flash-attn on \
@@ -80,7 +80,7 @@
 
       services.llama-swap.settings.models.${modelId} = {
         name = "llama.cpp · Qwen4 35B-A3B Unbound v2.0 (IQ2_M)";
-        description = "35B-A3B MoE · Unbound v2.0 uncensored (13.04 GiB + 10.73 GiB lazy PLE) · 128K q8_0 KV · tuned for CPU-only skyloft";
+        description = "35B-A3B MoE · Unbound v2.0 uncensored (13.04 GiB + 10.73 GiB lazy PLE) · 160K q8_0 KV · tuned for CPU-only skyloft";
         inherit aliases;
         useModelName = modelId;
         proxy = "http://127.0.0.1:\${PORT}";
@@ -90,7 +90,7 @@
           engine = "llama-cpp";
           quant = "IQ2_M";
           variant = "unbound-v2.0";
-          context = 131072;
+          context = 163840;
         };
       };
     };
