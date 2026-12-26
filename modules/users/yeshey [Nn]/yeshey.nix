@@ -52,6 +52,7 @@ in
 
       config = {
         home.pointerCursor = {
+          enable = true;
           name = "Banana";
           package = pkgs.banana-cursor;
           gtk.enable = true;
@@ -76,7 +77,7 @@ in
         };
 
         home.username = "${username}";
-        home.stateVersion = "26.05";
+        home.stateVersion = "26.11";
       };
     };
 }

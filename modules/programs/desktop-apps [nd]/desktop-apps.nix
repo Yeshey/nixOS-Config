@@ -56,14 +56,14 @@
         ];
         # settings for all systems
       }
-      (lib.mkIf (pkgs.stdenv.isLinux) {
+      (lib.mkIf (pkgs.stdenv.hostPlatform.isLinux) {
         home.packages = with pkgs; [
           libreoffice-qt6
           gimp3-with-plugins
         ];
         # NixOS settings
       })
-      (lib.mkIf (pkgs.stdenv.isDarwin) {
+      (lib.mkIf (pkgs.stdenv.hostPlatform.isDarwin) {
         home.packages = with pkgs; [
           libreoffice-bin
           brewCasks.gimp

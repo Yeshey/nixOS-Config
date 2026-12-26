@@ -24,7 +24,7 @@ let
             paths = [
               cudaPackages.cuda_nvcc
               cudaPackages.cuda_cudart
-              cudaPackages.cuda_cccl
+              cudaPackages.cccl
               cudaPackages.libcublas.dev
               cudaPackages.libcublas.include
               cudaPackages.libcublas.lib
@@ -66,7 +66,7 @@ let
             buildInputs = [
               cudaPackages.cuda_cudart
               cudaPackages.libcublas
-              cudaPackages.cuda_cccl
+              cudaPackages.cccl
             ];
 
             dontUseCmakeConfigure = true;

@@ -34,7 +34,6 @@
           libXxf86vm
           libelf
           glib
-          gtk2
           libXinerama
           libXcursor
           libXrender
@@ -42,7 +41,6 @@
           libXi
           libSM
           libICE
-          gnome2.GConf
           nspr
           nss
           cups
@@ -69,7 +67,6 @@
           freeglut
           libjpeg
           libpng
-          libpng12
           libsamplerate
           libmikmod
           libtheora
@@ -81,9 +78,9 @@
           SDL_mixer
           SDL2_ttf
           SDL2_mixer
-          libappindicator-gtk2
-          libdbusmenu-gtk2
-          libindicator-gtk2
+          libappindicator-gtk3
+          libdbusmenu-gtk3
+          libindicator-gtk3
           libcaca
           libcanberra
           libgcrypt

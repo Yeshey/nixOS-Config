@@ -11,6 +11,13 @@
       host = "skyloft.tailb6874b.ts.net";
     in
     {
+      nixpkgs.overlays = [
+        (_final: prev: {
+          # Repo is already v18; skip legacy Go migrations (fs-repo-11-to-12 fails to link on aarch64 in 26.11, and minRepoVersion > 0 has an arg-count bug upstream).
+          kubo-fs-repo-migrations = prev.emptyDirectory;
+        })
+      ];
+
       services.kubo = {
         enable = true;
         package = pkgs.unstable.kubo;

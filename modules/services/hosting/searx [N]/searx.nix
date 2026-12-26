@@ -66,7 +66,7 @@
       services.searx = {
         enable = true;
         package = pkgs.searxng;
-        settingsFile = config.sops.templates."searx-settings.yml".path;
+        settingsPath = config.sops.templates."searx-settings.yml".path;
       };
     };
 }

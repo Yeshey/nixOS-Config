@@ -84,7 +84,10 @@
             Install.WantedBy = [ "default.target" ] ++ mountCfg.extraWantedBy;
 
             Service = {
-              Type = "notify";
+              # Use Type=simple rather than Type=notify: during a NixOS switch that
+              # stops NetworkManager before running home-manager activation, rclone
+              # cannot reach OneDrive to send READY=1, which deadlocks sd-switch.
+              Type = "simple";
 
               ExecStartPre =
                 let
@@ -205,12 +208,13 @@
             description = "rclone mount (system): ${mountCfg.remote} → ${mountCfg.mountPoint}";
             after    = [ "network-online.target" ];
             wants    = [ "network-online.target" ];
-            before   = [ "sleep.target" "remote-fs.target" "multi-user.target" ] ++ mountCfg.extraWantedBy;
+            before   = [ "sleep.target" "remote-fs.target" ] ++ mountCfg.extraWantedBy;
             wantedBy = [ "remote-fs.target" "multi-user.target" ] ++ mountCfg.extraWantedBy;
 
             serviceConfig = {
-              Type        = "notify";
-              NotifyAccess = "all";
+              # Use Type=simple so boot/deploy-rs switches do not block if OneDrive
+              # is unreachable while network units are restarting.
+              Type = "simple";
 
               ExecStartPre =
                 let

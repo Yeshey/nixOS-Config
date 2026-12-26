@@ -15,10 +15,10 @@
     }:
     {
       home.homeDirectory =
-        if pkgs.stdenv.isDarwin then
+        if pkgs.stdenv.hostPlatform.isDarwin then
           (lib.mkForce "/Users/${config.home.username}")
         else
           lib.mkDefault "/home/${config.home.username}";
-      home.stateVersion = lib.mkDefault "26.05";
+      home.stateVersion = lib.mkDefault "26.11";
     };
 }

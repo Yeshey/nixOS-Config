@@ -5,8 +5,7 @@
       services.printing = {
         enable = true;
         drivers = with pkgs; [
-          utsushi # XP-3100
-          utsushi-networkscan # XP-3100?
+          epson-escpr # XP-3100
         ];
       };
       services.avahi = {

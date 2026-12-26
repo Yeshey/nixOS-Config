@@ -45,7 +45,6 @@
     in
     {
       imports = [
-        (inputs.home-manager-unstable + "/modules/programs/pi-coding-agent.nix")
         inputs.sops-nix.homeManagerModules.sops
       ];
 

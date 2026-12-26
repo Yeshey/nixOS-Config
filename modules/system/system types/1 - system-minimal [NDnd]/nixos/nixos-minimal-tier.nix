@@ -34,7 +34,7 @@
         })
       ];
       nixpkgs.config.allowUnfree = true;
-      system.stateVersion = lib.mkDefault "26.05";
+      system.stateVersion = lib.mkDefault "26.11";
 
       nix.settings = {
         substituters = [
@@ -75,10 +75,10 @@
         keep-outputs = true
       '';
 
-      services.journald.extraConfig = lib.mkDefault ''
-        SystemMaxUse=250M
-        MaxRetentionSec=14day
-      '';
+      services.journald.settings.Journal = {
+        SystemMaxUse = lib.mkDefault "250M";
+        MaxRetentionSec = lib.mkDefault "14day";
+      };
 
       systemd.coredump.settings.Coredump.MaxUse = lib.mkDefault "200M";
 
