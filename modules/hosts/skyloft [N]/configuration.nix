@@ -33,7 +33,8 @@
       t3code
       omniroute
       # openhands
-      llama-cpp-qwen-3-6-iq2 # Prefill 10.65 tok/s Decode 6.76 tok/s
+      llama-cpp-qwen-4-unbound-iq2 # nokeepai Unbound v2.0 IQ2_M (128K q8_0 KV, lazy PLE): bench pp256 12.29 / tg128 5.90 tok/s; live decode 5.50 tok/s
+      # llama-cpp-qwen-3-6-iq2 # Prefill 10.65 tok/s Decode 6.76 tok/s (bench pp256 15.59 / tg128 5.77; live decode 4.65 tok/s)
       # llama-cpp-qwen-3-6-q2 # (change to this one for coding) Prefill 12.58 tok/s Decode 4.76 tok/s
       tailscale-skyloft
       forgejo
