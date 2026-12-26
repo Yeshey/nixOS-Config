@@ -2,7 +2,7 @@
 let
   genericPackages = pkgs: lib: with pkgs; [
     git
-    unstable.devenv
+    devenv
     curl
     vim
     wget

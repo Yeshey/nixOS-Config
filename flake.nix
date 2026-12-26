@@ -74,10 +74,6 @@
     };
     nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
     nixpkgs-darwin.url = "github:nixos/nixpkgs/nixpkgs-26.11";
-    nixpkgs-t3code = {
-      url = "github:NixOS/nixpkgs/pull/589125/head";
-      flake = false;
-    };
     nixpkgs-unstable.url = "github:nixos/nixpkgs/nixos-unstable";
     nixpkgs-unstable-small.url = "github:nixos/nixpkgs/nixos-unstable-small";
     nurpkgs.url = "github:nix-community/NUR";

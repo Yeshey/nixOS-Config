@@ -24,7 +24,7 @@
           };
 
           config = {
-            home.packages = [ (inputs.self.lib.t3code.mkPackage pkgs) ];
+            home.packages = [ pkgs.unstable.t3code ];
 
             # Keep desktop-settings.json writable so t3code-desktop can still persist
             # mutable UI state like window bounds/maximized state, while enforcing

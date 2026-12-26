@@ -76,7 +76,7 @@
                 "PYTHONPATH"
                 "-u"
                 "PYTHONHOME"
-                (lib.getExe pkgs.unstable.mcp-nixos)
+                (lib.getExe pkgs.mcp-nixos)
               ];
               exposure = "direct";
               description = "Search NixOS packages, options, Home Manager, nix-darwin, and Nixpkgs versions";
