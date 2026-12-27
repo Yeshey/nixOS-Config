@@ -84,6 +84,51 @@
           };
         };
 
+      home.file."${config.programs.pi-coding-agent.configDir}/extensions/rpc-refresh-models.ts".text = ''
+        import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+        export default function (pi: ExtensionAPI) {
+          pi.on("session_start", async (_event, ctx) => {
+            if (ctx.mode !== "rpc" || process.env.PI_OFFLINE !== undefined) return;
+            await ctx.modelRegistry.refresh({
+              allowNetwork: true,
+              force: true,
+              signal: AbortSignal.timeout(3000),
+            });
+          });
+        }
+      '';
+
+      systemd.user.services.pi-refresh-models = {
+        Unit = {
+          Description = "Refresh Pi dynamic model catalogs after rebuild";
+          After = [ "sops-nix.service" "network-online.target" ];
+          Wants = [ "sops-nix.service" ];
+        };
+        Service = {
+          Type = "oneshot";
+          TimeoutStartSec = 30;
+          ExecStart = pkgs.writeShellScript "pi-refresh-models" ''
+            export PATH="${lib.makeBinPath [ pkgs.nodejs pkgs.coreutils ]}:/run/current-system/sw/bin:$PATH"
+            # Give local llama-swap/ollama a moment to rebind if restarted by the same rebuild.
+            sleep 2
+            printf '{"type":"get_state"}\n' \
+              | ${lib.getExe piWrapped} --mode rpc --no-session --no-mcp >/dev/null
+          '';
+        };
+      };
+
+      home.activation.piRefreshModels = lib.hm.dag.entryAfter [ "reloadSystemd" ] ''
+        if [[ -z "''${DRY_RUN:-}" ]]; then
+          runtimeDir="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          if [[ -S "$runtimeDir/bus" ]]; then
+            XDG_RUNTIME_DIR="$runtimeDir" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=$runtimeDir/bus" \
+              ${pkgs.systemd}/bin/systemctl --user start --no-block pi-refresh-models.service || true
+          fi
+        fi
+      '';
+
       programs.pi-coding-agent = {
         enable = true;
         package = piWrapped;
@@ -106,7 +151,7 @@
 
           packages = [
             "npm:@jmcombs/pi-tavily-search"
-            "npm:pi-models-discovery"
+            "npm:@kevinhao/pi-models-discovery"
             "npm:pi-smart-compact"
             "npm:pi-context-tools"
             "npm:pi-loop-police"
@@ -163,6 +208,12 @@
               contextWindow = 65536;
               maxTokens = 16384;
             };
+            # Match CPU-only skyloft llama.cpp Qwen4 Unbound v2.0 (-c 163840).
+            # Compacts at ~147K (163840 - 16384 reserveTokens; smartCompact idle at 87% ≈ 143K).
+            skyloftQwen4Limits = {
+              contextWindow = 163840;
+              maxTokens = 16384;
+            };
           in
           {
             providers = {
@@ -194,6 +245,8 @@
                 apiKey = "not-needed";
                 discoverModels = true;
                 modelOverrides = {
+                  "llama-cpp/qwen4-35b-a3b-unbound-iq2" = skyloftQwen4Limits;
+                  "qwen4-35b-a3b-unbound" = skyloftQwen4Limits;
                   "llama-cpp/qwen3.6-35b-a3b-iq2" = skyloftQwenLimits;
                   "llama-cpp/qwen3.6-35b-a3b-q2" = skyloftQwenLimits;
                   "qwen3-6-35b-a3b" = skyloftQwenLimits;
