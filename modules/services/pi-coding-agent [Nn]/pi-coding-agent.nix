@@ -146,7 +146,7 @@
 
         settings = {
           inherit defaultProvider defaultModel;
-          defaultThinkingLevel = "medium";
+          defaultThinkingLevel = "high";
           theme = "dark";
 
           packages = [
