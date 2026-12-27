@@ -95,11 +95,10 @@
                 raise RuntimeError(
                     f"omniroute CLI failed ({proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}"
                 )
-            # Strip any leading informational stdout lines before JSON payload
-            out = proc.stdout.strip()
-            for idx, ch in enumerate(out):
-                if ch in "{[":
-                    return json.loads(out[idx:])
+            # Strip ANSI escapes and leading informational stdout lines before JSON payload
+            out = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", proc.stdout)
+            for m in re.finditer(r"(?m)^[\t ]*[\{\[]", out):
+                return json.loads(out[m.start():])
             return {}
 
 

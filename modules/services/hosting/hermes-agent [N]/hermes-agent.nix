@@ -252,6 +252,7 @@
               jq
               python3
               ripgrep
+              util-linux # provides `choom` for gateway child OOM score adjustment
               uv
             ])
             ++ lib.optionals cfg.enableBotScreen (

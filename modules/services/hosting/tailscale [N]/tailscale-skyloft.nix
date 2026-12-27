@@ -97,15 +97,18 @@
 
       environment.systemPackages = [ pkgs.ethtool ];
 
-      services.networkd-dispatcher = {
-        enable = true;
-        rules."50-tailscale" = {
-          onState = [ "routable" ];
-          script = ''
-            NETDEV=$(ip -o route get 8.8.8.8 | cut -f 5 -d " ")
-            ${pkgs.ethtool}/bin/ethtool -K "$NETDEV" rx-udp-gro-forwarding on rx-gro-list off
+      # skyloft uses NetworkManager (via plasma-minimal), not systemd-networkd.
+      networking.networkmanager.dispatcherScripts = [
+        {
+          source = pkgs.writeShellScript "50-tailscale" ''
+            if [ "$2" = "up" ]; then
+              NETDEV=$(${pkgs.iproute2}/bin/ip -o route get 8.8.8.8 2>/dev/null | ${pkgs.coreutils}/bin/cut -f 5 -d " ")
+              if [ -n "$NETDEV" ]; then
+                ${pkgs.ethtool}/bin/ethtool -K "$NETDEV" rx-udp-gro-forwarding on rx-gro-list off
+              fi
+            fi
           '';
-        };
-      };
+        }
+      ];
     };
 }
