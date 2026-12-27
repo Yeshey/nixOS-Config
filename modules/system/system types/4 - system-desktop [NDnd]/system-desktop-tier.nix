@@ -17,6 +17,7 @@
       iphone
       appimage
       desktop-apps
+      tuned
     ];
 
     virtualisation.docker.enableOnBoot = lib.mkDefault false;

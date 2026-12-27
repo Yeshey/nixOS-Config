@@ -127,6 +127,73 @@
         extraPackages = with pkgs; [ libva-vdpau-driver libvdpau-va-gl ];
       };
 
+      # Keep NVIDIA driver state (including battery clock locks) alive across client exits.
+      hardware.nvidia.nvidiaPersistenced = true;
+
+      # Battery-safe TuneD profile for Legion Y540 (aging 3-cell 57 Wh L17M3PG2 pack):
+      # On battery, firmware still leaves CPU RAPL at 45/90 W (MMIO) / 70/107 W (MSR) and
+      # RTX 2060 Mobile at 50 W (with `nvidia-smi -pl` unsupported by VBIOS), allowing
+      # simultaneous CPU+GPU workloads to spike past BMS under-voltage/over-current cutoff.
+      # Cap CPU to 15 W PL1 / 20 W PL2 (no turbo) and lock GPU clock to <= 900 MHz (~20 W)
+      # whenever unplugged; TuneD automatically restores full AC limits when plugged back in.
+      services.tuned = {
+        # tuned-ppd requires a 1-to-1 mapping in [battery], so each desktop mode gets its
+        # own battery profile name inheriting the same safe hardware power ceiling.
+        ppdSettings.battery = {
+          power-saver = "hyrulecastle-battery-powersave";
+          balanced = "hyrulecastle-battery-balanced";
+          performance = "hyrulecastle-battery-performance";
+        };
+
+        profiles = {
+          hyrulecastle-battery = {
+            main.summary = "Legion Y540 battery-safe power ceiling (CPU 15/20 W + GPU <= 900 MHz)";
+            cpu.boost = 0;
+            sysfs = {
+              "/sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw" = "15000000";
+              "/sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw" = "20000000";
+              "/sys/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw" = "15000000";
+              "/sys/class/powercap/intel-rapl-mmio:0/constraint_1_power_limit_uw" = "20000000";
+            };
+            script_gpu = {
+              type = "script";
+              script = "/etc/tuned/profiles/hyrulecastle-battery/script.sh";
+            };
+          };
+
+          hyrulecastle-battery-powersave.main = {
+            summary = "Legion Y540 power-saver on battery with hardware power ceiling";
+            include = "powersave,hyrulecastle-battery";
+          };
+
+          hyrulecastle-battery-balanced.main = {
+            summary = "Legion Y540 balanced on battery with hardware power ceiling";
+            include = "balanced-battery,hyrulecastle-battery";
+          };
+
+          hyrulecastle-battery-performance.main = {
+            summary = "Legion Y540 capped performance on battery with hardware power ceiling";
+            include = "balanced-battery,hyrulecastle-battery";
+          };
+        };
+      };
+
+      # Must be a regular file (mode != symlink) inside /etc/tuned/profiles/ so TuneD's
+      # _safe_script_path (os.path.realpath) permits executing it.
+      environment.etc."tuned/profiles/hyrulecastle-battery/script.sh" = {
+        mode = "0755";
+        text = ''
+          #!${pkgs.bash}/bin/bash
+          nvidia_smi="${lib.getExe' config.hardware.nvidia.package.bin "nvidia-smi"}"
+          case "$1" in
+            start)  "$nvidia_smi" -lgc 300,900 >/dev/null 2>&1 || true ;;
+            stop)   "$nvidia_smi" -rgc >/dev/null 2>&1 || true ;;
+            verify) exit 0 ;;
+          esac
+          exit 0
+        '';
+      };
+
       # Keep Wake-on-WLAN (Wi-Fi, Intel CNVi phy0/wlp0s20f3) and Wake-on-LAN (Ethernet, enp7s0)
       # armed across reboots and Wi-Fi reconnects so hyrulecastle can be woken from S3 sleep
       # via a LAN Magic Packet (e.g., from a home Tailscale relay).
