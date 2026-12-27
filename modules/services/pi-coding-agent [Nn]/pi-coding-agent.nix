@@ -210,9 +210,16 @@
             };
             # Match CPU-only skyloft llama.cpp Qwen4 Unbound v2.0 (-c 163840).
             # Compacts at ~147K (163840 - 16384 reserveTokens; smartCompact idle at 87% ≈ 143K).
+            # Qwen4's llama.cpp Jinja chat template only supports low / high / xhigh reasoning_effort.
             skyloftQwen4Limits = {
               contextWindow = 163840;
               maxTokens = 16384;
+              thinkingLevelMap = {
+                minimal = null;
+                medium = null;
+                max = null;
+                xhigh = "xhigh";
+              };
             };
           in
           {
