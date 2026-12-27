@@ -77,8 +77,12 @@
       boot.initrd.availableKernelModules = [ "xhci_pci" "ahci" "nvme" "usbhid" "usb_storage" "sd_mod" ];
       boot.initrd.kernelModules = [ ];
       boot.kernelModules = [ "kvm-intel" ];
+      # The RTX 2060 Mobile's VirtualLink UCSI controller (0000:01:00.3) has no wired
+      # USB-C port on the Legion Y540, causing boot-time I2C timeout (-110) errors.
+      # Blacklist only ucsi_ccg so i2c_nvidia_gpu stays bound and keeps 01:00.3 in D3hot,
+      # while ucsi_acpi continues handling the laptop's real Intel USB-C port.
+      boot.blacklistedKernelModules = [ "ucsi_ccg" ];
       boot.extraModulePackages = [ ];
-      boot.kernelParams = [ "i915.force_probe=46a6" ];
 
       swapDevices = [{
         device = "/dev/disk/by-label/DataDiskSwap";

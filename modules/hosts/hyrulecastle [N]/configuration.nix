@@ -11,7 +11,6 @@
       gnome-full
       # plasma-full
       # cosmic
-      systemd-boot
       bluetooth
       tpm2
       btrfs

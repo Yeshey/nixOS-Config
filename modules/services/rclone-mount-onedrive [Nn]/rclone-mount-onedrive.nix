@@ -76,9 +76,8 @@
           lib.nameValuePair svcName {
             Unit = {
               Description = "rclone mount (user): ${mountCfg.remote} → ${mountCfg.mountPoint}";
-              After  = [ "network-online.target" ];
-              Wants  = [ "network-online.target" ];
-              Before = [ "sleep.target" ];
+              # System targets like network-online.target / sleep.target do not exist in
+              # systemd --user; network readiness is waited on inside ExecStart below.
             };
 
             Install.WantedBy = [ "default.target" ] ++ mountCfg.extraWantedBy;
@@ -103,6 +102,16 @@
               ExecStart =
                 let
                   mountScript = pkgs.writeShellScript svcName ''
+                    # User services start immediately on lingered boot before Wi-Fi/DNS is up.
+                    # Wait briefly for DNS inside ExecStart (non-blocking under Type=simple)
+                    # to avoid an immediate boot-time crash and P2 error before network comes up.
+                    for _ in $(${pkgs.coreutils}/bin/seq 1 30); do
+                      if ${pkgs.glibc.getent}/bin/getent ahosts graph.microsoft.com >/dev/null 2>&1; then
+                        break
+                      fi
+                      ${pkgs.coreutils}/bin/sleep 2
+                    done
+
                     exec ${pkgs.rclone}/bin/rclone mount \
                       ${lib.escapeShellArg mountCfg.remote} \
                       ${lib.escapeShellArg mountCfg.mountPoint} \
