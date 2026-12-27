@@ -70,9 +70,24 @@
             "--tail-skip"
             "6"
             "--prompt-cache"
-            "2"
+            "6"
+            "--checkpoint-dtype"
+            "bf16"
+            "--radix-prefix"
+            "--shared-prefix-mib"
+            "512"
+            "--shared-prefix-dir"
+            "${stateDir}/shared-prefix"
             "--conversation-cache-mib"
-            "0"
+            "1024"
+            "--conversation-cache-min-free-mib"
+            "2560"
+            "--park-checkpoints"
+            "2"
+            "--conversation-cache-dir"
+            "${stateDir}/conv-cache"
+            "--conversation-cache-disk-mib"
+            "4096"
             "--expert-profile"
             "${stateDir}/experts.prof"
           ]
@@ -124,6 +139,7 @@
         }}
 
         ${pkgs.coreutils}/bin/mkdir -p ${lib.escapeShellArg stateDir}
+        ${pkgs.coreutils}/bin/install -d -m 0700 ${lib.escapeShellArg "${stateDir}/shared-prefix"} ${lib.escapeShellArg "${stateDir}/conv-cache"}
         if [ ! -f ${lib.escapeShellArg "${stateDir}/tokenizer/vocab.json"} ]; then
           (
             ${pkgs.util-linux}/bin/flock -x 9

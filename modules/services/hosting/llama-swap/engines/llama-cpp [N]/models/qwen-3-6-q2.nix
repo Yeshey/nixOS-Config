@@ -54,6 +54,7 @@
           -fit off --no-warmup \
           --load-mode mmap ${lib.optionalString cudaEnabled "-ngl 99 -cmoe --no-op-offload"} \
           -c 262144 -np 2 \
+          -cram 3072 -ctxcp 32 -cms 2048 \
           -b 2048 -ub 512 \
           -ctk q4_0 -ctv q4_0 \
           --flash-attn on \

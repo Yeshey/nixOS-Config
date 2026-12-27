@@ -51,6 +51,7 @@
           -fa on \
           -ctk q4_0 -ctv q4_0 \
           -c 32768 -b 512 -ub 256 -np 1 \
+          -cram 1024 -ctxcp 32 -cms 2048 \
           --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0 \
           -t 6
       '';

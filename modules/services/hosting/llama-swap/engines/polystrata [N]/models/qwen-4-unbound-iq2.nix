@@ -50,11 +50,12 @@
             # Read shard 2's 11.52 GB PLE n-gram table via O_DIRECT + ~100 MB row cache (upstream #464),
             # avoiding Linux/btrfs mmap readahead thrashing and keeping page cache free for cold experts.
             "--ple-direct"
-            # BasinKV sparse KV offload + lookahead prefetch: keeps a fixed 2,048-tok FP16 hot slab +
-            # SphereIndex INT4 (~92 MiB VRAM total at 256K vs ~1.53 GiB at 128K q8_0), leaving the full
-            # ~1.8 GiB VRAM expert cache intact across long sessions, with ~1.42 GiB WHT-INT4 pinned RAM.
-            # Must not be combined with --kv or --kv-resident.
+            # BasinKV sparse KV offload + lookahead prefetch with --basinkv-paged shared CoW cold pool:
+            # keeps a fixed 2,048-tok FP16 hot slab + SphereIndex INT4 (~92 MiB VRAM) and a shared
+            # 256-512 MiB WHT-INT4 CoW cold pool (saving ~900 MiB pinned RAM vs non-paged 256K while
+            # enabling zero-copy prefix sharing). Must not be combined with --kv or --kv-resident.
             "--basinkv"
+            "--basinkv-paged"
             "--basinkv-index"
             "sphere"
             "--basinkv-kv-quant"
@@ -73,10 +74,27 @@
             # Skip CPU-missed experts only when ranked 7th-8th out of 8 across the entire verify window.
             "--tail-skip"
             "6"
+            # Fork-safe + multi-conversation prefix/session caching (benchmarked zero perf loss,
+            # ~900 MiB more free RAM than non-paged baseline, 98-99% hit on forks/cancels/tab switches):
             "--prompt-cache"
-            "2"
+            "6"
+            "--checkpoint-dtype"
+            "bf16"
+            "--radix-prefix"
+            "--shared-prefix-mib"
+            "512"
+            "--shared-prefix-dir"
+            "${stateDir}/shared-prefix"
             "--conversation-cache-mib"
-            "0"
+            "1024"
+            "--conversation-cache-min-free-mib"
+            "2560"
+            "--park-checkpoints"
+            "2"
+            "--conversation-cache-dir"
+            "${stateDir}/conv-cache"
+            "--conversation-cache-disk-mib"
+            "4096"
             "--expert-profile"
             "${stateDir}/experts.prof"
           ]
@@ -138,6 +156,7 @@
         }}
 
         ${pkgs.coreutils}/bin/mkdir -p ${lib.escapeShellArg stateDir}
+        ${pkgs.coreutils}/bin/install -d -m 0700 ${lib.escapeShellArg "${stateDir}/shared-prefix"} ${lib.escapeShellArg "${stateDir}/conv-cache"}
         if [ ! -f ${lib.escapeShellArg "${stateDir}/tokenizer/vocab.json"} ]; then
           (
             ${pkgs.util-linux}/bin/flock -x 9

@@ -33,6 +33,8 @@
           label = "Qwen 3.6 35B-A3B (MTP UD-Q2_K_XL, 12.57 GB)";
         }}
 
+        ${pkgs.coreutils}/bin/install -d -m 0700 /var/cache/llama-swap/rustingstrata/prompt-cache
+
         exec ${lib.getExe rustingstrataPkg} serve \
           --model ${lib.escapeShellArg modelPath} \
           --alias ${lib.escapeShellArg modelId} \
@@ -43,7 +45,8 @@
           --kv turbo4 \
           --vram-margin 384 \
           --ram-margin ${toString rustingstrataCfg.ramMargin} ${lib.optionalString (rustingstrataCfg.threads != null) "--threads ${toString rustingstrataCfg.threads} "}\
-          --cache-ram 0 \
+          --cache-ram 1024 \
+          --prompt-cache /var/cache/llama-swap/rustingstrata/prompt-cache/ \
           --mmproj none \
           --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0.0
       '';

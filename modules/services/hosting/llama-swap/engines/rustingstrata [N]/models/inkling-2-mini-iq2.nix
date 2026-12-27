@@ -40,6 +40,8 @@
           label = "Inkling 2 Mini vision projector (mmproj-F16, 639 MB)";
         }}
 
+        ${pkgs.coreutils}/bin/install -d -m 0700 /var/cache/llama-swap/rustingstrata/prompt-cache
+
         exec ${lib.getExe rustingstrataPkg} serve \
           --model ${lib.escapeShellArg modelPath} \
           --alias ${lib.escapeShellArg modelId} \
@@ -49,7 +51,8 @@
           --kv q4 \
           --vram-margin 384 \
           --ram-margin ${toString rustingstrataCfg.ramMargin} ${lib.optionalString (rustingstrataCfg.threads != null) "--threads ${toString rustingstrataCfg.threads} "}\
-          --cache-ram 0 \
+          --cache-ram 512 \
+          --prompt-cache /var/cache/llama-swap/rustingstrata/prompt-cache/ \
           --mmproj ${lib.escapeShellArg mmprojPath} \
           --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
       '';

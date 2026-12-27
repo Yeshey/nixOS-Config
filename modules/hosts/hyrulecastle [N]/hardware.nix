@@ -127,8 +127,14 @@
         extraPackages = with pkgs; [ libva-vdpau-driver libvdpau-va-gl ];
       };
 
-      # Keep NVIDIA driver state (including battery clock locks) alive across client exits.
+      # Keep NVIDIA driver state (including battery clock locks) alive across client exits,
+      # and ensure TuneD runs after nvidia-persistenced so battery boot clock locks always stick.
       hardware.nvidia.nvidiaPersistenced = true;
+
+      systemd.services.tuned = {
+        after = [ "nvidia-persistenced.service" ];
+        wants = [ "nvidia-persistenced.service" ];
+      };
 
       # Battery-safe TuneD profile for Legion Y540 (aging 3-cell 57 Wh L17M3PG2 pack):
       # On battery, firmware still leaves CPU RAPL at 45/90 W (MMIO) / 70/107 W (MSR) and
