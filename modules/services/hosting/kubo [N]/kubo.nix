@@ -230,6 +230,14 @@
         };
       };
 
+      # Allow Caddy to bind the explicit IPv6 address before SLAAC/DAD finishes
+      # at boot, and retry on transient startup failures.
+      boot.kernel.sysctl."net.ipv6.ip_nonlocal_bind" = 1;
+      systemd.services.caddy.serviceConfig = {
+        Restart = "on-failure";
+        RestartSec = "5s";
+      };
+
       networking.firewall = {
         allowedTCPPorts = [ gatewayPort 4001 wsPort 80 443 ];
         allowedUDPPorts = [ 4001 4101 ];

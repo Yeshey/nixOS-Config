@@ -8,7 +8,7 @@
       enable = true;
       userDirs = {
         enable = true;
-        createDirectories = true;
+        createDirectories = lib.mkDefault true;
         
         documents = lib.mkDefault "${dataPath}/PersonalFiles";
         download  = lib.mkDefault "${dataPath}/Downloads";

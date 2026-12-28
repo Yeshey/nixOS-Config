@@ -18,6 +18,10 @@ in
         yeshey.dataStoragePath = myStoragePath;
         home-manager.users."${username}" = {
           "${username}".dataStoragePath = myStoragePath;
+          # Avoid touching FUSE-mounted /mnt/OneDrive/ISCTE during Home Manager
+          # activation: if OneDrive is unreachable at boot, mkdir blocks in D-state
+          # and times out home-manager-yeshey.service (preventing t3code/sops-nix).
+          xdg.userDirs.createDirectories = false;
         };
       };
     };
