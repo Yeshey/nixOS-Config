@@ -36,6 +36,10 @@
         Use `telegram:<chat_id>` for a specific chat. Do not call `tool_search` or `manage_connections` to look up Telegram tools.
       '';
 
+      botScreenFocusHint = ''
+        When browsing with `browser_exec`, call `activate_tab(current_tab())` (or `switch_tab(tab, activate=True)`) after opening or switching to a working tab so Bot Screen displays your active page instead of `about:blank`.
+      '';
+
       environmentHint = lib.concatStringsSep "\n" cfg.environmentHints;
     in
     {
@@ -185,9 +189,9 @@
       };
 
       config = lib.mkIf cfg.enable {
-        services.hermes-agent-setup.environmentHints = lib.optionals telegramConfigured [
-          telegramEnvHint
-        ];
+        services.hermes-agent-setup.environmentHints =
+          lib.optionals telegramConfigured [ telegramEnvHint ]
+          ++ lib.optionals cfg.enableBotScreen [ botScreenFocusHint ];
 
         # Stable UID/GID for clean permissions across host/container boundaries.
         users.groups.hermes.gid = lib.mkDefault 61000;

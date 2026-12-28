@@ -58,7 +58,8 @@
         HF_FILTER_URL = "https://datasets-server.huggingface.co/filter"
         HF_DATASET = "lmarena-ai/leaderboard-dataset"
         MIN_VOTES = 100
-        MAX_PROBE_CANDIDATES = 45
+        MAX_PROBE_CANDIDATES = 60
+        MAX_PROBE_PER_PROVIDER = 8
         PROBE_TIMEOUT_S = 25
         HEALTHY_CACHE_TTL_S = 2 * 3600
         LIVE_OK_WINDOW_S = 2 * 3600
@@ -462,7 +463,15 @@
                     }
                     continue
 
-                if entry and now < int(entry.get("next_check_at") or 0):
+                # If real traffic failed AFTER our last cached healthy check, force a re-probe
+                fresh_live_err = bool(
+                    entry
+                    and entry.get("ok")
+                    and ls
+                    and ls["last_err_ts"] > int(entry.get("checked_at") or 0)
+                    and ls["last_err_ts"] > ls["last_ok_ts"]
+                )
+                if entry and not fresh_live_err and now < int(entry.get("next_check_at") or 0):
                     continue
 
                 if not skip_probes:
@@ -694,7 +703,7 @@
                 })
 
             scored.sort(key=lambda x: (-x["intel"], x["ms"]))
-            pool = scored[:MAX_PROBE_CANDIDATES]
+            pool = select_with_provider_cap(scored, max_models=MAX_PROBE_CANDIDATES, max_per_provider=MAX_PROBE_PER_PROVIDER)
 
             # 4. Verify live health & TTFT via SQLite call_logs + cached background prober
             cache = load_cache()
