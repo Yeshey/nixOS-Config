@@ -5,20 +5,14 @@
       port = 20128;
       dataDir = "/var/lib/omniroute";
 
-      # Declarative policy for the dynamic "best-intelligence" combo.
-      # Zero hardcoded model IDs: models are discovered live from OmniRoute
-      # and ranked against the official LMArena Hugging Face leaderboard
-      # (the same upstream dataset OmniRoute's own arenaEloHfSource uses).
-      comboName = "best-intelligence";
-      maxEloGap = 95; # Keep only models within 95 ELO of #1 on LMArena coding
-      minElo = 1400; # Absolute floor safety net
-      minModels = 3; # Abort without mutating if fewer than 3 models qualify
-      maxModels = 25; # Top-N models to keep in the combo
-      maxPerProvider = 4; # Cap per provider so no single provider crowds out fallbacks
-
-      # Free-tier providers allowed beyond OmniRoute's strict :free catalog.
-      # OpenRouter is ALWAYS restricted to `:free`-suffixed models in the script.
-      # Any paid provider (openai, anthropic, codex, etc.) is excluded by default.
+      # Declarative policy for dynamic OmniRoute combos ("best-intelligence" and "best-chat").
+      # Zero hardcoded model IDs & zero extra API keys:
+      # - Ranks live reachable free-tier models across LMArena's multi-subset HF dataset
+      #   (text/coding, text/overall, webdev, agent), normalized independently per subset.
+      # - Verifies real availability & TTFT from OmniRoute's SQLite call_logs plus a
+      #   lightweight cached background prober with self-healing quarantine.
+      # - Manages both combos with deterministic `priority` ordering & tight timeouts,
+      #   and syncs normalized scores to OmniRoute's /api/intelligence/overrides (with pruning).
       freeProviders = [
         "cerebras"
         "cloudflare-playground"
@@ -38,32 +32,49 @@
       ];
 
       syncScript = pkgs.writers.writePython3 "omniroute-best-intelligence-sync" {
-        flakeIgnore = [ "E501" ];
+        flakeIgnore = [ "E501" "W503" ];
       } ''
         import argparse
+        from concurrent.futures import ThreadPoolExecutor
+        import hashlib
+        import hmac
         import json
+        import math
         import os
         import re
-        import subprocess
+        import sqlite3
         import sys
-        import tempfile
         import time
+        import urllib.error
         import urllib.parse
         import urllib.request
 
         BASE_URL = os.environ.get("OMNIROUTE_BASE_URL", "http://127.0.0.1:${toString port}")
-        OMNI_BIN = os.environ.get("OMNIROUTE_BIN", "${lib.getExe pkgs.unstable.omniroute}")
-        COMBO_NAME = os.environ.get("COMBO_NAME", "${comboName}")
-        MAX_ELO_GAP = float(os.environ.get("MAX_ELO_GAP", "${toString maxEloGap}"))
-        MIN_ELO = float(os.environ.get("MIN_ELO", "${toString minElo}"))
-        MIN_MODELS = int(os.environ.get("MIN_MODELS", "${toString minModels}"))
-        MAX_MODELS = int(os.environ.get("MAX_MODELS", "${toString maxModels}"))
-        MAX_PER_PROVIDER = int(os.environ.get("MAX_PER_PROVIDER", "${toString maxPerProvider}"))
+        DATA_DIR = os.environ.get("DATA_DIR", "${dataDir}/data")
+        CACHE_PATH = os.path.join(DATA_DIR, "combo-probe-cache.json")
+        DB_PATH = os.path.join(DATA_DIR, "storage.sqlite")
         FREE_PROVIDERS = set(json.loads(os.environ.get("FREE_PROVIDERS_JSON", '${builtins.toJSON freeProviders}')))
 
         HF_FILTER_URL = "https://datasets-server.huggingface.co/filter"
         HF_DATASET = "lmarena-ai/leaderboard-dataset"
-        EFFORT_WORDS = {"high", "low", "medium", "xhigh", "max", "thinking"}
+        MIN_VOTES = 100
+        MAX_PROBE_CANDIDATES = 45
+        PROBE_TIMEOUT_S = 25
+        HEALTHY_CACHE_TTL_S = 2 * 3600
+        LIVE_OK_WINDOW_S = 2 * 3600
+        CHAT_MAX_TTFT_MS = 8000
+        MIN_MODELS = 2
+        MAX_PER_PROVIDER = 4
+
+        SUBSETS = {
+            "text_coding": ("text", "coding", "rating", "rating_lower", "vote_count"),
+            "text_overall": ("text", "overall", "rating", "rating_lower", "vote_count"),
+            "webdev": ("webdev", "overall", "rating", "rating_lower", "vote_count"),
+            "agent": ("agent", "overall", "score", "score_ci_lower", "session_count"),
+        }
+        INTEL_WEIGHTS = {"webdev": 0.40, "text_coding": 0.35, "text_overall": 0.15, "agent": 0.10}
+        CHAT_WEIGHTS = {"text_overall": 0.50, "webdev": 0.30, "text_coding": 0.20}
+
         NON_CHAT_SUBSTRINGS = (
             "whisper", "transcribe", "embed", "lyria", "veo", "seedance",
             "image", "video", "voice", "sam-", "guard", "gliner", "tts",
@@ -71,110 +82,125 @@
         )
 
 
-        def http_get_json(url, headers=None, timeout=20, attempts=3):
+        def http_json(url, method="GET", headers=None, payload=None, timeout=20, attempts=3):
             last_err = None
-            req_headers = {"User-Agent": "omniroute-best-intelligence-sync/1.0"}
+            req_headers = {"User-Agent": "omniroute-combo-sync/2.0"}
             if headers:
                 req_headers.update(headers)
+            data = None
+            if payload is not None:
+                data = json.dumps(payload).encode("utf-8")
+                req_headers["Content-Type"] = "application/json"
             for attempt in range(1, attempts + 1):
                 try:
-                    req = urllib.request.Request(url, headers=req_headers)
+                    req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
                     with urllib.request.urlopen(req, timeout=timeout) as resp:
-                        return json.loads(resp.read().decode("utf-8", "replace"))
+                        raw = resp.read().decode("utf-8", "replace")
+                        return json.loads(raw) if raw.strip() else {}
                 except Exception as exc:
                     last_err = exc
                     if attempt < attempts:
                         time.sleep(1.5 * attempt)
-            raise RuntimeError(f"GET {url} failed after {attempts} attempts: {last_err}")
+            raise RuntimeError(f"{method} {url} failed: {last_err}")
 
 
-        def omni_cli(*args):
-            cmd = [OMNI_BIN, "--base-url", BASE_URL, "--output", "json", *args]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-            if proc.returncode != 0:
-                raise RuntimeError(
-                    f"omniroute CLI failed ({proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}"
-                )
-            # Strip ANSI escapes and leading informational stdout lines before JSON payload
-            out = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", proc.stdout)
-            for m in re.finditer(r"(?m)^[\t ]*[\{\[]", out):
-                return json.loads(out[m.start():])
-            return {}
+        def get_cli_token():
+            mid = open("/etc/machine-id", "r", encoding="utf-8").read().strip().lower().encode("utf-8")
+            salt_path = os.path.join(DATA_DIR, "cli-token-salt.json")
+            salt = os.environ.get("OMNIROUTE_CLI_SALT", "").strip()
+            if not salt:
+                with open(salt_path, "r", encoding="utf-8") as fh:
+                    salt = json.load(fh)["salt"]
+            return hmac.new(mid, salt.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-        def slugify_arena_name(display_name):
-            name = display_name.strip()
-            effort = ""
-            m = re.search(r"\s*\(([^)]*)\)\s*$", name)
-            if m:
-                inner = m.group(1).strip().lower()
-                if inner in EFFORT_WORDS:
-                    effort = inner
-                name = name[:m.start()]
-            base = re.sub(r"\s+", "-", name.strip().lower())
-            full = f"{base}-{effort}" if effort else base
-            return base, full
+        def base_arena_slug(display_name):
+            # Strip trailing parentheticals like (Max), (xHigh), (codex-harness)
+            # without stripping architectural tokens (-flash, -mini, -lite, -pro).
+            name = re.sub(r"\s*\([^)]*\)\s*$", "", display_name.strip())
+            return re.sub(r"\s+", "-", name.strip().lower())
 
 
-        def fetch_lmarena(category):
-            scores = {}
-            top_elo = 0.0
-            publish_date = None
+        def fetch_subset(cfg, category, val_col, low_col, count_col):
+            raw_rows = []
+            pub_date = None
             for offset in range(0, 600, 100):
                 url = HF_FILTER_URL + "?" + urllib.parse.urlencode({
                     "dataset": HF_DATASET,
-                    "config": "text",
+                    "config": cfg,
                     "split": "latest",
                     "where": f"\"category\"='{category}'",
                     "offset": offset,
                     "length": 100,
                 })
-                data = http_get_json(url, timeout=25)
-                rows = data.get("rows") or []
+                rows = http_json(url, timeout=25).get("rows") or []
                 if not rows:
                     break
                 for item in rows:
                     row = item.get("row") or {}
                     mname = row.get("model_name")
-                    rating = row.get("rating")
-                    if not mname or rating is None:
+                    val = row.get(low_col)
+                    if val is None:
+                        val = row.get(val_col)
+                    cnt = row.get(count_col)
+                    if not mname or val is None:
                         continue
-                    rating = float(rating)
-                    if rating > top_elo:
-                        top_elo = rating
-                    if not publish_date and row.get("leaderboard_publish_date"):
-                        publish_date = str(row["leaderboard_publish_date"])
-                    base, full = slugify_arena_name(mname)
-                    for key in (full, base):
-                        if key and (key not in scores or rating > scores[key][0]):
-                            scores[key] = (rating, mname)
+                    if cnt is not None and float(cnt) < MIN_VOTES:
+                        continue
+                    if not pub_date and row.get("leaderboard_publish_date"):
+                        pub_date = str(row["leaderboard_publish_date"])
+                    raw_rows.append((base_arena_slug(mname), float(val), mname))
                 if len(rows) < 100:
                     break
-            return scores, top_elo, publish_date
+
+            if not raw_rows:
+                return {}, pub_date
+
+            # Collapse effort variants to highest lower-bound score per base slug,
+            # then map rank -> exp(-rank / 60) so scores are invariant to both
+            # subset scale (ELO vs agent lift) and subset length (80 vs 300 models).
+            best_by_slug = {}
+            for slug, val, mname in raw_rows:
+                if slug not in best_by_slug or val > best_by_slug[slug][0]:
+                    best_by_slug[slug] = (val, mname)
+
+            ranked = sorted(best_by_slug.items(), key=lambda kv: (-kv[1][0], kv[0]))
+            norm = {slug: (math.exp(-idx / 60.0), mname) for idx, (slug, (_, mname)) in enumerate(ranked)}
+            return norm, pub_date
 
 
-        def lookup_elo(model_str, table):
+        def canonical_model_id(model_str):
             bare = model_str.split("/")[-1]
-            bare = re.sub(r":free$", "", bare, flags=re.IGNORECASE).lower().strip()
+            return re.sub(r":free$", "", bare, flags=re.IGNORECASE).lower().strip()
+
+
+        def lookup_subset(bare, table):
             if bare in table:
                 return table[bare]
-            v1 = re.sub(r"-(it|instruct|fp8|bf16|fast|exl3|preview|latest|free)$", "", bare)
+            # Safe packaging/date normalization (never strips -flash/-mini/-lite/-pro)
+            v1 = re.sub(r"-(it|instruct|fp8|bf16|exl3|preview|latest|free|rl)$", "", bare)
             v2 = re.sub(r"-(20\d{2}|0\d{3}|1\d{3}|2\d{3})(-[a-z0-9]+)?$", "", v1)
-            for cand in (v1, v2, v1.replace(":", "-"), v2.replace(":", "-")):
-                if cand in table:
+            v3 = re.sub(r"-1\.0$", "", v2)
+            for cand in (v1, v2, v3, v1.replace(":", "-"), v2.replace(":", "-")):
+                if cand and cand in table:
                     return table[cand]
             best = None
             best_len = 0
             for key, val in table.items():
-                if len(key) >= 6 and any((
-                    bare.startswith(key + "-"),
-                    bare.startswith(key + "."),
-                    key.startswith(bare + "-"),
-                )):
+                if len(key) >= 6 and (bare.startswith(key + "-") or bare.startswith(key + ".")):
                     if len(key) > best_len:
-                        best = val
-                        best_len = len(key)
+                        best, best_len = val, len(key)
             return best
+
+
+        def blend_scores(hits, weights):
+            num = 0.0
+            den = 0.0
+            for k, w in weights.items():
+                if k in hits:
+                    num += w * hits[k][0]
+                    den += w
+            return (num / den) if den > 0 else None
 
 
         def is_chat_capable(model_str, meta):
@@ -190,13 +216,429 @@
             return True
 
 
-        def build_ranked_models(api_key):
-            auth = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        def load_cache():
+            try:
+                with open(CACHE_PATH, "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+                    if isinstance(data, dict):
+                        return data
+            except Exception:
+                pass
+            return {"probes": {}, "overrides": {}}
 
-            # 1. Discover live reachable models from OmniRoute official /api/v1 endpoints
-            free_cands = http_get_json(f"{BASE_URL}/api/v1/auto-combo/coding:free/candidates", headers=auth)
-            all_cands = http_get_json(f"{BASE_URL}/api/v1/auto-combo/coding/candidates", headers=auth)
-            models_resp = http_get_json(f"{BASE_URL}/api/v1/models", headers=auth)
+
+        def save_cache(cache):
+            tmp = CACHE_PATH + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(cache, fh, indent=2, sort_keys=True)
+            os.replace(tmp, CACHE_PATH)
+
+
+        def read_call_log_stats():
+            stats = {}
+            if not os.path.exists(DB_PATH):
+                return stats
+            con = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=5)
+            try:
+                cur = con.cursor()
+                rows = cur.execute(
+                    """
+                    SELECT provider, model,
+                           count(*) as total,
+                           sum(case when status = 200 then 1 else 0 end) as ok,
+                           avg(case when status = 200 and ttft_ms > 0 then ttft_ms end) as avg_ttft,
+                           max(case when status = 200 then strftime('%s', timestamp) end) as last_ok_ts,
+                           max(case when status != 200 then strftime('%s', timestamp) end) as last_err_ts
+                    FROM call_logs
+                    WHERE timestamp >= datetime('now', '-24 hours')
+                      AND status NOT IN (0, 499)
+                      AND model NOT IN ('connection-test', 'model-sync', 'best-intelligence', 'best-chat')
+                      AND provider IS NOT NULL
+                    GROUP BY provider, model
+                    """
+                ).fetchall()
+                for prov, model, total, ok, avg_ttft, last_ok_ts, last_err_ts in rows:
+                    key = f"{prov}/{model}"
+                    stats[key] = {
+                        "total": int(total or 0),
+                        "ok": int(ok or 0),
+                        "ttft_ms": float(avg_ttft) if avg_ttft is not None else None,
+                        "last_ok_ts": int(last_ok_ts) if last_ok_ts else 0,
+                        "last_err_ts": int(last_err_ts) if last_err_ts else 0,
+                    }
+            finally:
+                con.close()
+            return stats
+
+
+        def model_matches_requested(requested_ms, returned_model):
+            if not returned_model or returned_model.lower() == "keepalive":
+                return True
+            req = canonical_model_id(requested_ms)
+            ret = canonical_model_id(returned_model)
+            return req == ret or req in ret or ret in req
+
+
+        def lookup_recent_error_status(model_str):
+            if not os.path.exists(DB_PATH):
+                return 502
+            con = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=5)
+            try:
+                row = con.execute(
+                    """
+                    SELECT status FROM call_logs
+                    WHERE requested_model = ? AND status != 200
+                      AND timestamp >= datetime('now', '-60 seconds')
+                    ORDER BY timestamp DESC LIMIT 1
+                    """,
+                    (model_str,),
+                ).fetchone()
+                return int(row[0]) if row and row[0] else 502
+            finally:
+                con.close()
+
+
+        def probe_model(model_str, api_key):
+            headers = {
+                "Content-Type": "application/json",
+                "User-Agent": "omniroute-combo-sync/2.0",
+                "x-omniroute-no-memory": "true",
+                "X-OmniRoute-No-Cache": "true",
+                "X-OmniRoute-Compression": "off",
+            }
+            if api_key:
+                headers["Authorization"] = f"Bearer {api_key}"
+            body = json.dumps({
+                "model": model_str,
+                "messages": [{"role": "user", "content": "Reply with ok"}],
+                "max_tokens": 16,
+                "stream": True,
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                f"{BASE_URL}/v1/chat/completions",
+                data=body,
+                headers=headers,
+                method="POST",
+            )
+            t0 = time.monotonic()
+            deadline = t0 + PROBE_TIMEOUT_S
+            try:
+                with urllib.request.urlopen(req, timeout=PROBE_TIMEOUT_S) as resp:
+                    ctype = (resp.headers.get("Content-Type") or "").lower()
+                    if "event-stream" in ctype:
+                        ttft_ms = None
+                        sock = getattr(getattr(resp, "fp", None), "raw", None)
+                        sock = getattr(sock, "_sock", None)
+                        while True:
+                            remaining = deadline - time.monotonic()
+                            if remaining <= 0:
+                                if ttft_ms is not None:
+                                    return True, 200, ttft_ms, None
+                                return False, 504, None, f"probe deadline {PROBE_TIMEOUT_S}s exceeded"
+                            if sock is not None:
+                                sock.settimeout(max(0.1, remaining))
+                            try:
+                                raw_line = resp.readline()
+                            except TimeoutError:
+                                if ttft_ms is not None:
+                                    return True, 200, ttft_ms, None
+                                return False, 504, None, f"probe deadline {PROBE_TIMEOUT_S}s exceeded"
+                            if not raw_line:
+                                break
+                            line = raw_line.decode("utf-8", "replace").strip()
+                            if not line.startswith("data:"):
+                                continue
+                            payload = line[5:].strip()
+                            if payload == "[DONE]":
+                                break
+                            try:
+                                chunk = json.loads(payload)
+                            except Exception:
+                                continue
+                            if chunk.get("error"):
+                                return False, 502, None, str(chunk["error"])[:120]
+                            ret_model = chunk.get("model")
+                            if ret_model and not model_matches_requested(model_str, ret_model):
+                                err_code = lookup_recent_error_status(model_str)
+                                return False, err_code, None, f"silent fallback -> {ret_model} (upstream {err_code})"
+                            choices = chunk.get("choices") or []
+                            if choices and ttft_ms is None:
+                                delta = choices[0].get("delta") or {}
+                                if delta.get("content") or delta.get("reasoning_content") or delta.get("reasoning"):
+                                    ttft_ms = round((time.monotonic() - t0) * 1000.0)
+                                    # Drain briefly to [DONE] so OmniRoute logs 200 instead of 499
+                                    deadline = min(deadline, time.monotonic() + 4.0)
+                        if ttft_ms is not None:
+                            return True, 200, ttft_ms, None
+                        return False, 502, None, "empty stream"
+                    raw = resp.read().decode("utf-8", "replace")
+                    ttft_ms = round((time.monotonic() - t0) * 1000.0)
+                    parsed = json.loads(raw) if raw.strip() else {}
+                    if parsed.get("error"):
+                        return False, 502, None, str(parsed["error"])[:120]
+                    ret_model = parsed.get("model")
+                    if ret_model and not model_matches_requested(model_str, ret_model):
+                        err_code = lookup_recent_error_status(model_str)
+                        return False, err_code, None, f"silent fallback -> {ret_model} (upstream {err_code})"
+                    return True, 200, ttft_ms, None
+            except urllib.error.HTTPError as exc:
+                err_body = ""
+                try:
+                    err_body = exc.read().decode("utf-8", "replace")[:160]
+                except Exception:
+                    pass
+                return False, exc.code, None, f"HTTP {exc.code}: {err_body}".strip()
+            except Exception as exc:
+                return False, 504, None, str(exc)[:160]
+
+
+        def update_probe_entry(prev, ok, status, ttft_ms, err, now):
+            prev = prev or {}
+            if ok:
+                return {
+                    "ok": True,
+                    "status": 200,
+                    "ttft_ms": ttft_ms,
+                    "checked_at": now,
+                    "next_check_at": now + HEALTHY_CACHE_TTL_S,
+                    "streak_429": 0,
+                    "fail_streak": 0,
+                    "err": None,
+                }
+
+            fail_streak = int(prev.get("fail_streak") or 0) + 1
+            streak_429 = int(prev.get("streak_429") or 0) + (1 if status == 429 else 0)
+            if status in (400, 402, 404, 422):
+                # Hard dead / no credits / retired: 12h -> 24h quarantine
+                cooldown = 12 * 3600 if fail_streak == 1 else 24 * 3600
+            elif status == 429:
+                # Transient 429s recover quickly; require 3 consecutive before multi-hour quarantine
+                if streak_429 < 3:
+                    cooldown = 30 * 60
+                else:
+                    cooldown = min(12 * 3600, 4 * 3600 * (streak_429 - 2))
+            else:
+                # 5xx / timeout: 1h -> 4h -> 12h backoff
+                cooldown = min(12 * 3600, 3600 * (2 ** min(fail_streak - 1, 3)))
+
+            return {
+                "ok": False,
+                "status": status,
+                "ttft_ms": prev.get("ttft_ms"),
+                "checked_at": now,
+                "next_check_at": now + cooldown,
+                "streak_429": streak_429 if status == 429 else 0,
+                "fail_streak": fail_streak,
+                "err": err,
+            }
+
+
+        def evaluate_health(candidates, live_stats, cache, api_key, skip_probes=False):
+            now = int(time.time())
+            probes = cache.setdefault("probes", {})
+            to_probe = []
+
+            for item in candidates:
+                ms = item["ms"]
+                ls = live_stats.get(ms)
+                entry = probes.get(ms)
+
+                # Recently proven healthy by real traffic -> reuse without probing
+                if (
+                    ls
+                    and ls["ok"] >= 1
+                    and (now - ls["last_ok_ts"]) <= LIVE_OK_WINDOW_S
+                    and ls["last_ok_ts"] >= ls["last_err_ts"]
+                ):
+                    probes[ms] = {
+                        "ok": True,
+                        "status": 200,
+                        "ttft_ms": ls["ttft_ms"] or (entry or {}).get("ttft_ms"),
+                        "checked_at": now,
+                        "next_check_at": now + HEALTHY_CACHE_TTL_S,
+                        "streak_429": 0,
+                        "fail_streak": 0,
+                        "err": None,
+                    }
+                    continue
+
+                if entry and now < int(entry.get("next_check_at") or 0):
+                    continue
+
+                if not skip_probes:
+                    to_probe.append(ms)
+
+            if to_probe:
+                print(f"Probing {len(to_probe)} candidate models (timeout={PROBE_TIMEOUT_S}s)...", flush=True)
+                with ThreadPoolExecutor(max_workers=8) as pool:
+                    futs = {pool.submit(probe_model, ms, api_key): ms for ms in to_probe}
+                    for fut, ms in futs.items():
+                        ok, status, ttft_ms, err = fut.result()
+                        probes[ms] = update_probe_entry(probes.get(ms), ok, status, ttft_ms, err, now)
+                        tag = f"OK {ttft_ms}ms" if ok else f"FAIL({status}) {err}"
+                        print(f"  [PROBE] {ms:48s} -> {tag}", flush=True)
+
+            # Prune cache entries for models no longer in candidate pool
+            active_ms = {item["ms"] for item in candidates}
+            for stale in [k for k in list(probes.keys()) if k not in active_ms]:
+                if now - int(probes[stale].get("checked_at") or 0) > 7 * 86400:
+                    del probes[stale]
+
+            healthy = []
+            for item in candidates:
+                ms = item["ms"]
+                entry = probes.get(ms)
+                ls = live_stats.get(ms)
+                probe_ok = bool(entry and entry.get("ok"))
+                live_ok = int(ls["ok"]) if ls else 0
+                live_total = int(ls["total"]) if ls else 0
+
+                # Literally never working right now (probe failed & 0 successes in 24h) -> quarantined
+                if not probe_ok and live_ok == 0:
+                    continue
+
+                # Bayesian-smoothed trust [0..1]: prevents a 1-probe model from outranking
+                # a battle-tested workhorse, while keeping 20%-50% models considered.
+                trust = (live_ok + (2.0 if probe_ok else 0.0)) / float(live_total + 3.0)
+                if not probe_ok and trust < 0.10:
+                    continue
+
+                ttft = (ls["ttft_ms"] if ls and ls.get("ttft_ms") else None) or (entry or {}).get("ttft_ms") or 5000.0
+                enriched = dict(item)
+                enriched["ttft_ms"] = float(ttft)
+                enriched["trust"] = float(trust)
+                healthy.append(enriched)
+            return healthy
+
+
+        def select_with_provider_cap(items, max_models, max_per_provider=MAX_PER_PROVIDER):
+            selected = []
+            per_prov = {}
+            for item in items:
+                prov = item["prov"]
+                if per_prov.get(prov, 0) >= max_per_provider:
+                    continue
+                per_prov[prov] = per_prov.get(prov, 0) + 1
+                selected.append(item)
+                if len(selected) >= max_models:
+                    break
+            return selected
+
+
+        def upsert_combo(existing_combos, cli_headers, name, display_name, models, desc, target_timeout_ms, dry_run):
+            desired_cfg = {
+                "targetTimeoutMs": target_timeout_ms,
+                "maxRetries": 0,
+                "failoverBeforeRetry": True,
+            }
+            existing = next((c for c in existing_combos if c.get("name") == name), None)
+            if existing:
+                cur_models = [(m if isinstance(m, str) else m.get("model")) for m in (existing.get("models") or [])]
+                cur_cfg = existing.get("config") or {}
+                cfg_matches = (
+                    existing.get("strategy") == "priority"
+                    and all(cur_cfg.get(k) == v for k, v in desired_cfg.items())
+                )
+                if cur_models == models and cfg_matches:
+                    print(f"[NOOP] '{name}' already matches ({len(models)} models, priority, {target_timeout_ms}ms).")
+                    return
+                if dry_run:
+                    print(f"[DRY-RUN] Would update '{name}' -> {len(models)} models (priority, {target_timeout_ms}ms).")
+                    return
+                http_json(
+                    f"{BASE_URL}/api/combos/{existing['id']}",
+                    method="PATCH",
+                    headers=cli_headers,
+                    payload={
+                        "displayName": display_name,
+                        "strategy": "priority",
+                        "models": models,
+                        "description": desc,
+                        "config": desired_cfg,
+                    },
+                )
+                print(f"[UPDATED] '{name}' ({existing['id']}) -> {len(models)} models.")
+            else:
+                if dry_run:
+                    print(f"[DRY-RUN] Would create '{name}' -> {len(models)} models (priority, {target_timeout_ms}ms).")
+                    return
+                http_json(
+                    f"{BASE_URL}/api/combos",
+                    method="POST",
+                    headers=cli_headers,
+                    payload={
+                        "name": name,
+                        "displayName": display_name,
+                        "strategy": "priority",
+                        "models": models,
+                        "description": desc,
+                        "config": desired_cfg,
+                    },
+                )
+                print(f"[CREATED] '{name}' -> {len(models)} models.")
+
+
+        def sync_overrides(scored_candidates, cache, cli_headers, dry_run):
+            # Map base model ID -> highest normalized [0.40, 0.98] score per category
+            desired = {}
+            for item in scored_candidates:
+                base_id = canonical_model_id(item["ms"])
+                for cat, raw_score in (("coding", item["intel"]), ("default", item["chat"])):
+                    if raw_score is None:
+                        continue
+                    score = round(0.40 + 0.58 * max(0.0, min(1.0, raw_score)), 4)
+                    key = f"{base_id}::{cat}"
+                    if key not in desired or score > desired[key]:
+                        desired[key] = score
+
+            prev = cache.get("overrides") or {}
+            to_set = {k: v for k, v in desired.items() if prev.get(k) != v}
+            to_del = [k for k in prev.keys() if k not in desired]
+
+            if dry_run:
+                print(f"[DRY-RUN] Intelligence overrides: +{len(to_set)} upsert, -{len(to_del)} prune.")
+                return
+
+            for key, score in to_set.items():
+                model_id, cat = key.rsplit("::", 1)
+                http_json(
+                    f"{BASE_URL}/api/intelligence/overrides",
+                    method="POST",
+                    headers=cli_headers,
+                    payload={"model": model_id, "category": cat, "score": score},
+                )
+            for key in to_del:
+                model_id, cat = key.rsplit("::", 1)
+                qs = urllib.parse.urlencode({"model": model_id, "category": cat})
+                try:
+                    http_json(
+                        f"{BASE_URL}/api/intelligence/overrides?{qs}",
+                        method="DELETE",
+                        headers=cli_headers,
+                        attempts=1,
+                    )
+                except Exception as exc:
+                    print(f"[WARN] Failed to prune override {key}: {exc}", file=sys.stderr)
+
+            cache["overrides"] = desired
+            if to_set or to_del:
+                print(f"[OVERRIDES] Upserted {len(to_set)}, pruned {len(to_del)} (total {len(desired)}).")
+
+
+        def main():
+            parser = argparse.ArgumentParser(description="Sync OmniRoute best-intelligence & best-chat combos")
+            parser.add_argument("--dry-run", action="store_true", help="Print plan without mutating OmniRoute or cache")
+            parser.add_argument("--skip-probes", action="store_true", help="Use cached probes + call_logs only")
+            args = parser.parse_args()
+
+            api_key = os.environ.get("OMNIROUTE_API_KEY", "").strip()
+            auth = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+            cli_headers = {"x-omniroute-cli-token": get_cli_token()}
+
+            # 1. Discover live reachable free-tier models from OmniRoute
+            free_cands = http_json(f"{BASE_URL}/api/v1/auto-combo/coding:free/candidates", headers=auth)
+            all_cands = http_json(f"{BASE_URL}/api/v1/auto-combo/coding/candidates", headers=auth)
+            models_resp = http_json(f"{BASE_URL}/api/v1/models", headers=auth)
             meta_by_id = {m["id"]: m for m in (models_resp.get("data") or []) if m.get("id")}
 
             eligible = {}
@@ -214,121 +656,115 @@
                     if ms not in eligible:
                         eligible[ms] = prov
 
-            # 2. Fetch official LMArena coding (primary) + overall (fallback) leaderboards
-            coding_elo, top_coding_elo, publish_date = fetch_lmarena("coding")
-            overall_elo, _, _ = fetch_lmarena("overall")
-            if not coding_elo or top_coding_elo <= 0:
-                raise RuntimeError("LMArena coding leaderboard returned empty results")
+            # 2. Fetch and independently normalize LMArena subsets
+            tables = {}
+            dates = []
+            for key, (cfg, cat, vcol, lcol, ccol) in SUBSETS.items():
+                tbl, pub = fetch_subset(cfg, cat, vcol, lcol, ccol)
+                tables[key] = tbl
+                if pub:
+                    dates.append(pub)
+            if not tables.get("webdev") and not tables.get("text_coding"):
+                raise RuntimeError("LMArena leaderboards returned empty results")
+            latest_date = max(dates) if dates else "latest"
 
-            cutoff = max(MIN_ELO, top_coding_elo - MAX_ELO_GAP)
-
-            # 3. Match, filter by chat capability & ELO floor, and rank
+            # 3. Score reachable chat-capable models across present subsets
             scored = []
             for ms, prov in eligible.items():
-                meta = meta_by_id.get(ms, {})
-                if not is_chat_capable(ms, meta):
+                if not is_chat_capable(ms, meta_by_id.get(ms, {})):
                     continue
-                hit = lookup_elo(ms, coding_elo) or lookup_elo(ms, overall_elo)
-                if not hit:
+                bare = canonical_model_id(ms)
+                hits = {}
+                for skey, tbl in tables.items():
+                    hit = lookup_subset(bare, tbl)
+                    if hit:
+                        hits[skey] = hit
+                if not hits:
                     continue
-                elo, arena_name = hit
-                if elo < cutoff:
+                intel = blend_scores(hits, INTEL_WEIGHTS)
+                chat = blend_scores(hits, CHAT_WEIGHTS)
+                if intel is None:
                     continue
-                scored.append((elo, ms, prov, arena_name))
+                scored.append({
+                    "ms": ms,
+                    "prov": prov,
+                    "intel": intel,
+                    "chat": chat if chat is not None else intel,
+                    "sources": sorted(hits.keys()),
+                })
 
-            scored.sort(key=lambda item: (-item[0], item[1]))
+            scored.sort(key=lambda x: (-x["intel"], x["ms"]))
+            pool = scored[:MAX_PROBE_CANDIDATES]
 
-            # 4. Enforce per-provider diversity cap and total cap
-            selected = []
-            per_prov = {}
-            for elo, ms, prov, arena_name in scored:
-                count = per_prov.get(prov, 0)
-                if count >= MAX_PER_PROVIDER:
-                    continue
-                per_prov[prov] = count + 1
-                selected.append((elo, ms, prov, arena_name))
-                if len(selected) >= MAX_MODELS:
-                    break
+            # 4. Verify live health & TTFT via SQLite call_logs + cached background prober
+            cache = load_cache()
+            live_stats = read_call_log_stats()
+            healthy = evaluate_health(pool, live_stats, cache, api_key, skip_probes=args.skip_probes)
 
-            return selected, cutoff, top_coding_elo, publish_date
+            if not args.dry_run:
+                save_cache(cache)
 
+            # 5. Rank best-intelligence (intelligence scaled smoothly by trust level)
+            for x in healthy:
+                # Gently penalize models that average slower than the 25s combo timeout
+                timeout_factor = 0.85 if x["ttft_ms"] > 25000 else 1.0
+                x["intel_rank"] = x["intel"] * (0.45 + 0.55 * x["trust"]) * timeout_factor
+            intel_ranked = sorted(healthy, key=lambda x: (-x["intel_rank"], x["ttft_ms"], x["ms"]))
+            intel_selected = select_with_provider_cap(intel_ranked, max_models=15)
 
-        def main():
-            parser = argparse.ArgumentParser(description="Sync OmniRoute best-intelligence combo from LMArena ELO")
-            parser.add_argument("--dry-run", action="store_true", help="Print ranked models without updating OmniRoute")
-            args = parser.parse_args()
+            # 6. Rank best-chat (intelligence + responsiveness + trust, strict TTFT ceiling)
+            chat_eligible = [x for x in healthy if x["ttft_ms"] <= CHAT_MAX_TTFT_MS]
+            for x in chat_eligible:
+                speed = 1.0 / (1.0 + x["ttft_ms"] / 4000.0)
+                x["chat_rank"] = 0.65 * x["chat"] + 0.15 * speed + 0.20 * x["trust"]
+            chat_ranked = sorted(chat_eligible, key=lambda x: (-x["chat_rank"], x["ttft_ms"], x["ms"]))
+            chat_selected = select_with_provider_cap(chat_ranked, max_models=12)
 
-            api_key = os.environ.get("OMNIROUTE_API_KEY", "").strip()
-            selected, cutoff, top_elo, pub_date = build_ranked_models(api_key)
+            print(f"\n=== best-intelligence (snapshot {latest_date}, {len(intel_selected)} healthy/{len(pool)} checked) ===")
+            for idx, x in enumerate(intel_selected, 1):
+                print(f"  {idx:2d}. rank={x['intel_rank']:.3f} (intel={x['intel']:.3f}, trust={x['trust']:.0%})  ttft={x['ttft_ms']:5.0f}ms  {x['ms']:44s}  [{','.join(x['sources'])}]")
 
-            if len(selected) < MIN_MODELS:
-                print(
-                    f"[WARN] Only {len(selected)} models cleared ELO >= {cutoff:.1f} "
-                    f"(min required: {MIN_MODELS}); leaving '{COMBO_NAME}' untouched.",
-                    file=sys.stderr,
+            print(f"\n=== best-chat (TTFT <= {CHAT_MAX_TTFT_MS}ms, {len(chat_selected)} healthy) ===")
+            for idx, x in enumerate(chat_selected, 1):
+                print(f"  {idx:2d}. score={x['chat_rank']:.3f} (chat={x['chat']:.3f}, trust={x['trust']:.0%})  ttft={x['ttft_ms']:5.0f}ms  {x['ms']}")
+
+            # 7. Push combos + intelligence overrides
+            combos_resp = http_json(f"{BASE_URL}/api/combos", headers=cli_headers)
+            existing_combos = combos_resp.get("combos") if isinstance(combos_resp, dict) else combos_resp
+            if not isinstance(existing_combos, list):
+                raise RuntimeError(f"Unexpected /api/combos shape: {type(combos_resp).__name__}")
+
+            if len(intel_selected) >= MIN_MODELS:
+                upsert_combo(
+                    existing_combos,
+                    cli_headers,
+                    name="best-intelligence",
+                    display_name="Best Intelligence",
+                    models=[x["ms"] for x in intel_selected],
+                    desc=f"Auto-synced verified-healthy top models from LMArena multi-subset ({latest_date}, {len(intel_selected)} models).",
+                    target_timeout_ms=25000,
+                    dry_run=args.dry_run,
                 )
-                return 0
-
-            model_ids = [ms for _, ms, _, _ in selected]
-            desc = (
-                f"Auto-synced from LMArena coding ELO >= {cutoff:.0f} "
-                f"(top {top_elo:.0f} - {MAX_ELO_GAP:.0f}, snapshot {pub_date or 'latest'}, "
-                f"{len(model_ids)} free models)."
-            )
-
-            print(f"LMArena top={top_elo:.1f} cutoff={cutoff:.1f} snapshot={pub_date} selected={len(model_ids)}")
-            for idx, (elo, ms, _, arena_name) in enumerate(selected, 1):
-                print(f"  {idx:2d}. {elo:6.1f}  {ms}  ({arena_name})")
-
-            if args.dry_run:
-                print(f"[DRY-RUN] Would set '{COMBO_NAME}' description: {desc}")
-                return 0
-
-            # Read current combos via official omniroute CLI (uses built-in local CLI auth)
-            combos_resp = omni_cli("api", "combos", "get-api-combos")
-            combos = combos_resp.get("combos") if isinstance(combos_resp, dict) else combos_resp
-            if not isinstance(combos, list):
-                raise RuntimeError(f"Unexpected combos response shape: {type(combos_resp).__name__}")
-
-            existing = next((c for c in combos if c.get("name") == COMBO_NAME), None)
-
-            if existing:
-                current_ids = [
-                    (m if isinstance(m, str) else m.get("model"))
-                    for m in (existing.get("models") or [])
-                ]
-                if current_ids == model_ids:
-                    print(f"[NOOP] '{COMBO_NAME}' already matches all {len(model_ids)} models.")
-                    return 0
-                payload = {"models": model_ids, "description": desc}
-                with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
-                    json.dump(payload, tf)
-                    body_path = tf.name
-                try:
-                    omni_cli(
-                        "api", "combos", "patch-api-combos-id-",
-                        "--id", str(existing["id"]),
-                        "--body", f"@{body_path}",
-                    )
-                finally:
-                    os.unlink(body_path)
-                print(f"[UPDATED] '{COMBO_NAME}' ({existing['id']}) -> {len(model_ids)} models.")
             else:
-                payload = {
-                    "name": COMBO_NAME,
-                    "strategy": "auto",
-                    "models": model_ids,
-                    "description": desc,
-                    "config": {"auto": {"explorationRate": 0}},
-                }
-                with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
-                    json.dump(payload, tf)
-                    body_path = tf.name
-                try:
-                    omni_cli("api", "combos", "post-api-combos", "--body", f"@{body_path}")
-                finally:
-                    os.unlink(body_path)
-                print(f"[CREATED] '{COMBO_NAME}' -> {len(model_ids)} models.")
+                print(f"[WARN] Only {len(intel_selected)} healthy models for best-intelligence; skipping update.", file=sys.stderr)
+
+            if len(chat_selected) >= MIN_MODELS:
+                upsert_combo(
+                    existing_combos,
+                    cli_headers,
+                    name="best-chat",
+                    display_name="Best Chat",
+                    models=[x["ms"] for x in chat_selected],
+                    desc=f"Auto-synced smart & responsive models (TTFT <= {CHAT_MAX_TTFT_MS // 1000}s, LMArena {latest_date}, {len(chat_selected)} models).",
+                    target_timeout_ms=12000,
+                    dry_run=args.dry_run,
+                )
+            else:
+                print(f"[WARN] Only {len(chat_selected)} healthy fast models for best-chat; skipping update.", file=sys.stderr)
+
+            sync_overrides(scored, cache, cli_headers, dry_run=args.dry_run)
+            if not args.dry_run:
+                save_cache(cache)
 
             return 0
 
@@ -347,13 +783,14 @@
       };
 
       systemd.services.omniroute-best-intelligence-sync = {
-        description = "Sync OmniRoute best-intelligence combo from live LMArena ELO rankings";
+        description = "Sync OmniRoute best-intelligence & best-chat combos with live probing";
         after = [ "network-online.target" "omniroute.service" ];
         wants = [ "network-online.target" "omniroute.service" ];
         environment = {
           HOME = dataDir;
           DATA_DIR = "${dataDir}/data";
           OMNIROUTE_BASE_URL = "http://127.0.0.1:${toString port}";
+          PYTHONUNBUFFERED = "1";
         };
         serviceConfig = {
           Type = "oneshot";
@@ -369,12 +806,12 @@
       };
 
       systemd.timers.omniroute-best-intelligence-sync = {
-        description = "Periodically refresh OmniRoute best-intelligence combo";
+        description = "Periodically refresh OmniRoute combos and probe candidate health";
         wantedBy = [ "timers.target" ];
         timerConfig = {
           OnBootSec = "2m";
-          OnUnitActiveSec = "6h";
-          RandomizedDelaySec = "10m";
+          OnUnitActiveSec = "1h";
+          RandomizedDelaySec = "5m";
           Persistent = true;
         };
       };
