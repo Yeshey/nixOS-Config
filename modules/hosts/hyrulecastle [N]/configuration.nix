@@ -40,6 +40,7 @@
       # hosting
       t3code
       hermes-personal-browser-client
+      epic-free-games-client
       # speedtest-tracker
     ];
     home-manager.sharedModules = [
@@ -53,6 +54,14 @@
       enable = true;
       tailscaleBindAddress = "100.95.244.52";
       allowedTailscaleClients = [ "100.97.153.5" ]; # skyloft
+    };
+
+    # Advertise GNOME login / resume to skyloft and launch/release Brave on demand for Epic free games.
+    services.epic-free-games-client = {
+      enable = true;
+      listenAddress = "100.95.244.52";
+      allowedTailscaleClients = [ "100.97.153.5" ]; # skyloft
+      serverTriggerUrl = "http://100.97.153.5:19224/trigger";
     };
 
     hardware.nvidia.prime.busIds = {

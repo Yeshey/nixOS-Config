@@ -3,7 +3,10 @@
   flake.modules.nixos.skyloft =
     { config, ... }:
     {
-      imports = [ inputs.self.modules.nixos.hermes-agent ];
+      imports = [
+        inputs.self.modules.nixos.hermes-agent
+        inputs.self.modules.nixos.epic-free-games
+      ];
 
       sops.secrets = {
         omniroute_api_key = { };
@@ -52,6 +55,13 @@
           enable = true;
           remoteHost = "100.95.244.52"; # hyrulecastle
         };
+      };
+
+      services.epic-free-games = {
+        enable = true;
+        clientControlUrl = "http://100.95.244.52:19223"; # hyrulecastle
+        triggerBindAddress = "100.97.153.5"; # skyloft
+        allowedTailscaleClients = [ "100.95.244.52" ]; # hyrulecastle
       };
     };
 }
