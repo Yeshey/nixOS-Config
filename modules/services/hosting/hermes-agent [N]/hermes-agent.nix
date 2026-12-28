@@ -140,8 +140,7 @@
           # context_cache_protection can pin one model per conversation and keep
           # the upstream prompt cache warm. auto/smart re-rolls 10% of requests
           # (explorationRate) and has no pinning, so it hops models mid-chat.
-          # default = "best-intelligence";
-          default = "muse-code/muse-ember-1.1";
+          default = "best-chat";
           description = "Default LLM model ID for the default Hermes agent.";
         };
 
