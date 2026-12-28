@@ -50,12 +50,15 @@
             # Read shard 2's 11.52 GB PLE n-gram table via O_DIRECT + ~100 MB row cache (upstream #464),
             # avoiding Linux/btrfs mmap readahead thrashing and keeping page cache free for cold experts.
             "--ple-direct"
-            # BasinKV sparse KV offload + lookahead prefetch with --basinkv-paged shared CoW cold pool:
-            # keeps a fixed 2,048-tok FP16 hot slab + SphereIndex INT4 (~92 MiB VRAM) and a shared
-            # 256-512 MiB WHT-INT4 CoW cold pool (saving ~900 MiB pinned RAM vs non-paged 256K while
-            # enabling zero-copy prefix sharing). Must not be combined with --kv or --kv-resident.
+            # BasinKV sparse KV offload + lookahead prefetch with a full-256K paged CoW cold pool:
+            # keeps a fixed 2,048-tok FP16 hot slab + SphereIndex INT4 (~93 MiB VRAM) and an explicit
+            # 1,452 MiB WHT-INT4 CoW cold pool (11 full-attn layers [10 trunk + 1 MTP] x 16,384 blocks
+            # x 8,448 B = 180,224 blocks = exact 262,144-token capacity). Do NOT use --basinkv-paged
+            # (--basinkv-pool-mib auto), which clamps the pool to 512 MiB (63,550 blocks, ~92K max)
+            # and throws BasinKvPoolExhausted on long prompts. Must not be combined with --kv or --kv-resident.
             "--basinkv"
-            "--basinkv-paged"
+            "--basinkv-pool-mib"
+            "1452"
             "--basinkv-index"
             "sphere"
             "--basinkv-kv-quant"
@@ -63,19 +66,23 @@
             "--vram-pool"
             "--vram-reserve-mib"
             "384"
-            # On 16 GB RAM, PolyStrata's auto host expert pool (~6.4 GiB) double-buffers anonymous RAM
-            # alongside mmap page cache and triggers swap thrashing. Setting 0 lets Linux's unified
-            # page cache hold cold experts cleanly without swap thrashing.
+            # On 16 GB RAM, a 5.5 GiB O_DIRECT uncached cold-expert pool (--pool-uncached) avoids
+            # double-buffering shard 1 (13.0 GiB) in the Linux page cache (which otherwise thrashes
+            # SSD page faults with --ram-experts-mib 0 at ~2-4 tok/s) while staying below the swap
+            # cliff (measured ~254 tok/s warm prefill, ~25 tok/s warm decode, ~3.5-4.5 GiB MemAvailable
+            # all the way through 261K context).
             "--ram-experts-mib"
-            "0"
+            "5632"
+            "--pool-uncached"
             # Adapt the VRAM expert cache to active topics from RAM page cache.
             "--expert-swaps"
             "32"
             # Skip CPU-missed experts only when ranked 7th-8th out of 8 across the entire verify window.
             "--tail-skip"
             "6"
-            # Fork-safe + multi-conversation prefix/session caching (benchmarked zero perf loss,
-            # ~900 MiB more free RAM than non-paged baseline, 98-99% hit on forks/cancels/tab switches):
+            # Fork-safe + multi-conversation prefix/session caching (zero-copy CoW prefixes inside
+            # the 1,452 MiB paged BasinKV pool, with LRU prefix eviction when a single session grows
+            # toward 256K, plus disk-backed conversation parking):
             "--prompt-cache"
             "6"
             "--checkpoint-dtype"
