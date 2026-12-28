@@ -1,4 +1,4 @@
-{ inputs, ... }:
+{ ... }:
 {
   flake.modules.nixos.hermes-agent =
     {
@@ -9,191 +9,122 @@
     }:
     let
       cfg = config.services.hermes-agent-setup;
-      bcfg = cfg.browse;
+      pcfg = cfg.personalBrowser;
       hermesCfg = config.services.hermes-agent;
-      browsePkg = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.opencode-browse;
+      hermesHome = "${hermesCfg.stateDir}/.hermes";
       proxyBin = "${pkgs.systemd}/lib/systemd/systemd-socket-proxyd";
 
-      # Convenience CLI for running `browse status`, `browse pair`, `browse firefox --webext`,
-      # etc. against the `hermes` service user's relay state under `/var/lib/hermes`.
-      hermesBrowseCli = pkgs.writeShellApplication {
-        name = "hermes-browse";
-        runtimeInputs = [ pkgs.sudo ];
-        text = ''
-          exec sudo -u ${lib.escapeShellArg hermesCfg.user} \
-            HOME=${lib.escapeShellArg hermesCfg.stateDir} \
-            OPENCODE_BROWSER_PORT=${toString bcfg.port} \
-            OPENCODE_BROWSER_AUTO_UPDATE=off \
-            OPENCODE_BROWSER_NO_OPEN=1 \
-            ${lib.getExe browsePkg} "$@"
-        '';
-      };
+      # Drop the legacy OpenCode Browse MCP server entry that older configurations
+      # persisted into the root and per-profile config.yaml files. Nix config
+      # deep-merges, so removing it from the module settings alone leaves it on disk.
+      cleanLegacyBrowseConfig = pkgs.writeScript "hermes-remove-legacy-browse-mcp" ''
+        #!${pkgs.python3.withPackages (ps: [ ps.ruamel-yaml ])}/bin/python3
+        import sys
+        from pathlib import Path
+        from ruamel.yaml import YAML
+
+        home = Path(sys.argv[1])
+        paths = [home / "config.yaml"] + sorted((home / "profiles").glob("*/config.yaml"))
+
+        yaml = YAML(typ="safe", pure=True)
+        yaml.version = (1, 1)
+        for path in paths:
+            if not path.exists():
+                continue
+
+            with path.open() as f:
+                data = yaml.load(f)
+
+            servers = data.get("mcp_servers") if isinstance(data, dict) else None
+            if not isinstance(servers, dict) or "browse" not in servers:
+                continue
+
+            del servers["browse"]
+            if not servers:
+                del data["mcp_servers"]
+
+            tmp = path.with_name(path.name + ".tmp")
+            with tmp.open("w") as f:
+                yaml.dump(data, f)
+            tmp.chmod(path.stat().st_mode & 0o777)
+            tmp.replace(path)
+      '';
 
       personalBrowserEnvHint = ''
-        The `browse` MCP server connects to the user's personal browser (Floorp on hyrulecastle over Tailscale, with their logged-in sessions and extensions).
-        Use your own built-in browser for general automated web tasks; use `browse` (`status`, `tabs`, `execute`) only when the user asks you to inspect, open, or act in their personal browser/tabs.
-        Check `status` first if unsure whether their browser is online—if `status` reports no connected browser, let the user know Floorp/hyrulecastle is currently offline.
-        Floorp uses the `firefox-webext` driver: always pass `world: "main"` to `eval` (isolated eval is unsupported), pass `within: "body"` to `snapshot` when searching for header/navbar controls outside `<main>`, and if a synthetic click on a link doesn't trigger navigation, read its `href` or navigate directly.
+        The browser tools (`browser_exec`, `browser_vault`, etc.) attach over CDP to the user's personal Brave browser running on hyrulecastle over Tailscale, with their logged-in sessions and saved credentials.
+        Do not launch or fall back to any other browser or local Chromium. If the personal Brave CDP endpoint is unreachable, stop and tell the user that Brave on hyrulecastle is currently offline.
       '';
     in
     {
-      options.services.hermes-agent-setup.browse = {
-        enable = lib.mkEnableOption "OpenCode Browse MCP server and local relay for Hermes Agent";
+      options.services.hermes-agent-setup.personalBrowser = {
+        enable = lib.mkEnableOption "Connect Hermes Agent browser tools to the user's personal Brave browser over CDP";
 
-        port = lib.mkOption {
+        remoteHost = lib.mkOption {
+          type = lib.types.str;
+          example = "100.95.244.52";
+          description = "Tailscale IP or hostname of the host running the user's personal Brave with remote debugging enabled.";
+        };
+
+        remotePort = lib.mkOption {
           type = lib.types.port;
-          default = 19988;
-          description = "Loopback TCP port for the OpenCode Browse relay (`OPENCODE_BROWSER_PORT`).";
+          default = 9222;
+          description = "TCP port on `remoteHost` exposing the personal Brave CDP endpoint.";
         };
 
-        tools = lib.mkOption {
-          type = lib.types.enum [
-            "default"
-            "plain"
-            "execute"
-            "all"
-          ];
-          default = "default";
-          description = ''
-            Tool surface passed to `browse mcp`:
-            - "default": `execute`, `status`, `tabs` (Playwright-style JS execution; compact context)
-            - "plain": individual tools (`navigate`, `click`, `snapshot`, ...)
-            - "execute": same as default
-            - "all": both `execute` and all individual tools
-          '';
-        };
-
-        tailscaleBindAddress = lib.mkOption {
-          type = lib.types.nullOr lib.types.str;
-          default = null;
-          example = "100.97.153.5";
-          description = ''
-            Optional Tailscale IPv4 address on this host to expose a loopback-bridging
-            `systemd-socket-proxyd` listener forwarding `<tailscaleBindAddress>:<port>` to
-            `127.0.0.1:<port>`. Required for remote Gecko/Firefox-based WebExtension
-            connections (e.g. Floorp) over Tailscale because both the add-on
-            (`parseLocalAddress`) and `browse-relay` (`upgrade_firefox_extension`)
-            enforce loopback peers.
-          '';
-        };
-
-        allowedTailscaleClients = lib.mkOption {
-          type = lib.types.listOf lib.types.str;
-          default = [ ];
-          example = [ "100.95.244.52" ];
-          description = ''
-            Optional list of Tailscale client IPv4 addresses allowed to reach
-            `tailscaleBindAddress:port`. When non-empty, an nftables filter rule drops
-            connections from any other source (including other/shared tailnet nodes).
-          '';
+        localPort = lib.mkOption {
+          type = lib.types.port;
+          default = 9222;
+          description = "Local loopback TCP port to listen on for the CDP proxy to the personal browser.";
         };
       };
 
-      config = lib.mkIf (cfg.enable && bcfg.enable) (
-        lib.mkMerge [
-          {
-            services.hermes-agent-setup.environmentHints = [ personalBrowserEnvHint ];
+      config = lib.mkIf (cfg.enable && pcfg.enable) {
+        services.hermes-agent-setup.environmentHints = [ personalBrowserEnvHint ];
 
-            environment.systemPackages = [
-              browsePkg
-              hermesBrowseCli
-            ];
+        # Pin browser.cdp_url in Hermes' managed scope so every profile (including
+        # profiles created in the Webapp UI) attaches to the personal Brave and
+        # cannot be configured to launch a local browser instead.
+        environment.etc."hermes/config.yaml" = {
+          mode = "0644";
+          text = ''
+            # Managed by NixOS: browser tools attach to the personal Brave CDP proxy.
+            browser:
+              cdp_url: http://127.0.0.1:${toString pcfg.localPort}
+          '';
+        };
 
-            services.hermes-agent = {
-              extraPackages = [ browsePkg ];
-              settings.mcp_servers.browse = {
-                command = lib.getExe browsePkg;
-                args = [ "mcp" ] ++ lib.optionals (bcfg.tools != "default") [ "--tools" bcfg.tools ];
-                env = {
-                  OPENCODE_BROWSER_PORT = toString bcfg.port;
-                  OPENCODE_BROWSER_AUTO_UPDATE = "off";
-                };
-                enabled = true;
-              };
-            };
+        services.hermes-agent.settings.browser.cdp_url = "http://127.0.0.1:${toString pcfg.localPort}";
 
-            systemd.services.hermes-browse-relay = {
-              description = "OpenCode Browse local relay for Hermes Agent";
-              wantedBy = [ "multi-user.target" ];
-              after = [
-                "local-fs.target"
-                "network.target"
-                "systemd-tmpfiles-setup.service"
-              ];
-              before = [ "hermes-agent.service" ];
-              environment = {
-                HOME = hermesCfg.stateDir;
-                OPENCODE_BROWSER_PORT = toString bcfg.port;
-                OPENCODE_BROWSER_AUTO_UPDATE = "off";
-                OPENCODE_BROWSER_FIREFOX_DISCOVERY = "0";
-              };
-              serviceConfig = {
-                Type = "simple";
-                User = hermesCfg.user;
-                Group = hermesCfg.group;
-                ExecStart = "${lib.getExe browsePkg} serve";
-                Restart = "always";
-                RestartSec = 3;
-                UMask = "0007";
-                NoNewPrivileges = true;
-                PrivateTmp = true;
-                ProtectSystem = "strict";
-                ReadWritePaths = [ hermesCfg.stateDir ];
-              };
-            };
+        systemd.sockets.hermes-personal-browser-proxy = {
+          description = "Local loopback CDP proxy socket for the user's personal Brave browser";
+          wantedBy = [ "sockets.target" ];
+          listenStreams = [ "127.0.0.1:${toString pcfg.localPort}" ];
+        };
 
-            systemd.services.hermes-agent = {
-              after = [ "hermes-browse-relay.service" ];
-              wants = [ "hermes-browse-relay.service" ];
-            };
-          }
+        systemd.services.hermes-personal-browser-proxy = {
+          description = "Local loopback CDP proxy to the user's personal Brave browser over Tailscale";
+          requires = [ "hermes-personal-browser-proxy.socket" ];
+          after = [
+            "hermes-personal-browser-proxy.socket"
+            "network.target"
+          ];
+          serviceConfig = {
+            ExecStart = "${proxyBin} --exit-idle-time=infinity ${pcfg.remoteHost}:${toString pcfg.remotePort}";
+            DynamicUser = true;
+            PrivateTmp = true;
+            NoNewPrivileges = true;
+            ProtectSystem = "strict";
+            ProtectHome = true;
+          };
+        };
 
-          (lib.mkIf (bcfg.tailscaleBindAddress != null) {
-            systemd.sockets.hermes-browse-tailscale-proxy = {
-              description = "Tailscale loopback bridge socket for Hermes OpenCode Browse relay";
-              wantedBy = [ "sockets.target" ];
-              listenStreams = [ "${bcfg.tailscaleBindAddress}:${toString bcfg.port}" ];
-              socketConfig = {
-                # Allows binding the Tailscale IP cleanly at boot before tailscaled assigns it.
-                FreeBind = true;
-              };
-            };
-
-            systemd.services.hermes-browse-tailscale-proxy = {
-              description = "Tailscale loopback bridge for Hermes OpenCode Browse relay";
-              requires = [
-                "hermes-browse-tailscale-proxy.socket"
-                "hermes-browse-relay.service"
-              ];
-              after = [
-                "hermes-browse-tailscale-proxy.socket"
-                "hermes-browse-relay.service"
-              ];
-              serviceConfig = {
-                ExecStart = "${proxyBin} --exit-idle-time=infinity 127.0.0.1:${toString bcfg.port}";
-                DynamicUser = true;
-                PrivateTmp = true;
-                NoNewPrivileges = true;
-                ProtectSystem = "strict";
-                ProtectHome = true;
-              };
-            };
-          })
-
-          (lib.mkIf (bcfg.tailscaleBindAddress != null && bcfg.allowedTailscaleClients != [ ]) {
-            networking.nftables.enable = true;
-            networking.nftables.tables.hermes-browse-relay = {
-              family = "inet";
-              content = ''
-                chain input {
-                  type filter hook input priority filter - 5; policy accept;
-                  iifname "${config.services.tailscale.interfaceName}" ip daddr ${bcfg.tailscaleBindAddress} tcp dport ${toString bcfg.port} ip saddr { ${lib.concatStringsSep ", " bcfg.allowedTailscaleClients} } accept
-                  ip daddr ${bcfg.tailscaleBindAddress} tcp dport ${toString bcfg.port} drop
-                }
-              '';
-            };
-          })
-        ]
-      );
+        systemd.services.hermes-agent = {
+          preStart = lib.mkBefore ''
+            if [ -d ${lib.escapeShellArg hermesHome} ]; then
+              ${cleanLegacyBrowseConfig} ${lib.escapeShellArg hermesHome}
+            fi
+          '';
+        };
+      };
     };
 }
