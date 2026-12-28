@@ -15,6 +15,7 @@
       # `requires_hermes` (such as hermes-mobile-app-connector). Derive the real
       # version dynamically from the locked flake's pyproject.toml until upstream
       # fixes nix/packages.nix, then automatically fall back to the upstream package.
+      # workaround, waiting for https://github.com/NousResearch/hermes-agent/pull/172514 
       hermesPkg =
         let
           base = inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.messaging;
