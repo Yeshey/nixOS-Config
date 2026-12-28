@@ -40,6 +40,10 @@
         When browsing with `browser_exec`, call `activate_tab(current_tab())` (or `switch_tab(tab, activate=True)`) after opening or switching to a working tab so Bot Screen displays your active page instead of `about:blank`.
       '';
 
+      gmailTrashHint = ''
+        In Gmail, do not use `DELETE_MESSAGE` (permanent delete fails on the connector's OAuth scope); to delete emails, use `connectors__gmail__MOVE_TO_TRASH` (or `connectors__gmail__BATCH_MODIFY_MESSAGES` adding `TRASH` and removing `INBOX`).
+      '';
+
       environmentHint = lib.concatStringsSep "\n" cfg.environmentHints;
     in
     {
@@ -190,7 +194,8 @@
 
       config = lib.mkIf cfg.enable {
         services.hermes-agent-setup.environmentHints =
-          lib.optionals telegramConfigured [ telegramEnvHint ]
+          [ gmailTrashHint ]
+          ++ lib.optionals telegramConfigured [ telegramEnvHint ]
           ++ lib.optionals cfg.enableBotScreen [ botScreenFocusHint ];
 
         # Stable UID/GID for clean permissions across host/container boundaries.

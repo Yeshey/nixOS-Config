@@ -807,6 +807,9 @@
 
             # 6. Rank best-chat (fast & reliable first, diversified across providers)
             def is_chat_reliable(x, max_ttft):
+                # Gemini's native API strips free-form `type: object` fields in Hermes's `tool_call` meta-tool
+                if x["prov"] == "gemini":
+                    return False
                 if not x.get("probe_ok") or x["ttft_ms"] > max_ttft or x["trust"] < 0.60:
                     return False
                 if x["live_total"] >= 3 and (x["live_ok"] / float(x["live_total"])) < 0.65:
@@ -818,9 +821,19 @@
                 chat_eligible = [x for x in healthy if is_chat_reliable(x, 10000)]
             for x in chat_eligible:
                 speed = 1.0 / (1.0 + x["ttft_ms"] / 2500.0)
-                x["chat_rank"] = 0.35 * x["chat"] + 0.35 * speed + 0.30 * x["trust"]
-            chat_ranked = sorted(chat_eligible, key=lambda x: (-x["chat_rank"], x["ttft_ms"], x["ms"]))
-            chat_selected = select_interleaved(chat_ranked, max_models=15, max_per_provider=2)
+                tiny_pen = 0.10 if any(t in x["ms"].lower() for t in ("nano", "-1.7b", "-3b", "-4b", "-7b")) else 0.0
+                x["chat_rank"] = 0.55 * x["chat"] + 0.20 * speed + 0.25 * x["trust"] - tiny_pen
+
+            # Tier 1: LMArena-ranked smart fast models first; Tier 2: unranked fast fallbacks as safety net
+            chat_t1 = sorted([x for x in chat_eligible if x.get("ranked")], key=lambda x: (-x["chat_rank"], x["ttft_ms"], x["ms"]))
+            chat_t2 = sorted([x for x in chat_eligible if not x.get("ranked")], key=lambda x: (-x["chat_rank"], x["ttft_ms"], x["ms"]))
+            chat_selected = select_interleaved(chat_t1, max_models=10, max_per_provider=2)
+            t1_ids = {x["ms"] for x in chat_selected}
+            chat_selected += select_interleaved(
+                [x for x in chat_t2 if x["ms"] not in t1_ids],
+                max_models=max(0, 15 - len(chat_selected)),
+                max_per_provider=2,
+            )
 
             print(f"\n=== best-intelligence (snapshot {latest_date}, {len(intel_selected)} healthy/{len(pool)} checked) ===")
             for idx, x in enumerate(intel_selected, 1):
