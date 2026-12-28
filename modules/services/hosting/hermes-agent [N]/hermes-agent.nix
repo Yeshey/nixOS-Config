@@ -10,7 +10,21 @@
     let
       cfg = config.services.hermes-agent-setup;
 
-      hermesPkg = inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.messaging;
+      # Upstream's nix/packages.nix omits `version` when calling nix/hermes-agent.nix,
+      # leaving install-stamp.json at the "0.0.0" fallback and blocking plugins with
+      # `requires_hermes` (such as hermes-mobile-app-connector). Derive the real
+      # version dynamically from the locked flake's pyproject.toml until upstream
+      # fixes nix/packages.nix, then automatically fall back to the upstream package.
+      hermesPkg =
+        let
+          base = inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.messaging;
+          pyprojectVersion =
+            (builtins.fromTOML (builtins.readFile "${inputs.hermes-agent}/pyproject.toml")).project.version;
+        in
+        if (base.version or "0.0.0") == "0.0.0" then
+          base.override { version = pyprojectVersion; }
+        else
+          base;
 
       telegramConfigured = cfg.telegramHomeChannel != "" || cfg.telegramAllowedUsers != [ ];
 
