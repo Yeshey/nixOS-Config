@@ -73,7 +73,19 @@
       # hostName auto-detected from networking.hostName
     };
 
-    boot.zswap.maxPoolPercent = 50;
+    # Cap zswap pool at 25% (~3.9 GiB max on 16 GiB RAM) so compressed swap cannot crowd
+    # out active desktop or Qwen4 working sets (50% let zswap claim half of RAM under pressure).
+    boot.zswap.maxPoolPercent = 25;
+
+    # Leave user-.slice swap uncapped on hyrulecastle: normal Floorp/Chromium/Codium desktop
+    # sessions hold 8-15 GiB of cold tabs in swap so Qwen4 can claim full RAM (even if left
+    # logged in before suspend/WoL); systemd-oomd (user.slice 60%/30s) kills runaway leaks.
+    # Leave RAM uncapped on llama-swap so WoL/logged-out Qwen4 sessions can use all available
+    # RAM up to 256K + vision without throttling, while capping swap at 3G so it stays within
+    # fast zswap and never thrashes the 58.5 GiB SATA QLC swap partition.
+    systemd.services.llama-swap.serviceConfig = {
+      MemorySwapMax = "3G";
+    };
 
     boot.loader.limine.extraEntries = ''
       /Windows

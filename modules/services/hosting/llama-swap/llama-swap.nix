@@ -142,6 +142,9 @@ in
               IOSchedulingClass = lib.mkDefault "best-effort";
               IOSchedulingPriority = lib.mkDefault 6;
               OOMScoreAdjust = lib.mkDefault 500;
+              # Allow normal cold/init pages to compress into zswap without throttling
+              # headless/WoL full-context runs, while blocking runaway multi-GB disk-swap thrashing.
+              MemorySwapMax = lib.mkDefault "4G";
             }
             // lib.optionalAttrs hasBtrfs {
               ExecStartPre = [ "+${ensureUncompressed}" ];

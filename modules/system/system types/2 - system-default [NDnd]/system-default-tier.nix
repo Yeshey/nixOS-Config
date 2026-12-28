@@ -19,7 +19,8 @@
         nix-ld
         location
         restic-rclone-backups
-        zswap 
+        zswap
+        oomd
       ]
       ++ (with inputs.self.modules.generic; [
         systemConstants

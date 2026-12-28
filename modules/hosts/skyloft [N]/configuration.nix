@@ -63,6 +63,13 @@
     # Unload idle llama-swap models after 1h 15min (4500s) instead of the 15min base default.
     services.llama-swap.settings.globalTTL = 4500;
 
+    # Cap per-user swap at half of the 16 GiB swapfile so a runaway SSH/agent process cannot
+    # exhaust server swap and starve llama-swap, minecraft, or docker.
+    systemd.slices."user-" = {
+      overrideStrategy = "asDropin";
+      sliceConfig.MemorySwapMax = "8G";
+    };
+
     # Secrets consumed by T3 Code workflows & HillClimbBolsa judge (runs as yeshey)
     sops.secrets = {
       "t3coder_bot" = {
