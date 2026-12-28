@@ -16,12 +16,11 @@
       polyCacheDir = inputs.self.lib.polystrata.cacheDir;
       modelId = "polystrata/qwen4-35b-a3b-unbound-iq2";
       aliases = [ "qwen4-35b-a3b-unbound" ];
-      slug = "qwen4-35b-a3b-unbound-v1.2-iq2_m";
+      slug = "qwen4-35b-a3b-unbound-v2.0-iq2_m";
       stateDir = "${polyCacheDir}/${slug}";
-      # nokeepai Qwen4-35B-A3B-Unbound v1.2 IQ2_M (2-shard imatrix GGUF):
-      #   Post-trained uncensored rebuild (0.5% refused on unboundBench v3, -99.1% Hanzi leaks,
-      #   -64% effort=low think bloat, coding/BFCL/RP gains) preserving Vision, PLE, and 1207 MTP.
-      #   Shard 1 (14.00 GB): 2.55 GB dense (Q8_0 embd/head) + 10.96 GB routed experts (IQ2_S/IQ3_S/IQ4_XS) + 0.49 GB 1207 MTP
+      # nokeepai Qwen4-35B-A3B-Unbound v2.0 IQ2_M (2-shard imatrix GGUF, calibrated on 2,528 tensors):
+      #   Post-trained uncensored rebuild preserving Vision, PLE, and 1207 MTP.
+      #   Shard 1 (14.00 GB): dense (Q8_0 embd/head) + routed experts (IQ2_S/IQ3_S/IQ4_XS) + 1207 MTP
       #   Shard 2 (11.52 GB): IQ4_NL PLE n-gram table (byte-identical to stock Unsloth shard 2; read via --ple-direct)
       modelPath = "${ls.modelDir}/Qwen4-35B-A3B-Unbound-IQ2_M-00001-of-00002.gguf";
       modelUrl = "https://huggingface.co/nokeepai/Qwen4-35B-A3B-Unbound-GGUF/resolve/main/IQ2_M/Qwen4-35B-A3B-Unbound-IQ2_M-00001-of-00002.gguf";
@@ -80,6 +79,10 @@
             # Skip CPU-missed experts only when ranked 7th-8th out of 8 across the entire verify window.
             "--tail-skip"
             "6"
+            # Lossless Leviathan speculative rejection sampling (stochastic MTP enabled by default
+            # under --leviathan) so sampled requests (temperature > 0) keep full MTP speedup instead
+            # of falling back to greedy T=0; explicit temperature=0 requests still use pure greedy MTP.
+            "--leviathan"
             # Fork-safe + multi-conversation prefix/session caching (zero-copy CoW prefixes inside
             # the 1,452 MiB paged BasinKV pool, with LRU prefix eviction when a single session grows
             # toward 256K, plus disk-backed conversation parking):
@@ -109,9 +112,18 @@
             "--threads"
             (toString polyCfg.threads)
           ];
-          # Guard against runaway thinking loops; omit `sampling` so server.py applies official
-          # Qwen4 model-card defaults per mode (thinking: temp 1.0/top_p 0.95/top_k 20;
-          # instruct: temp 0.7/top_p 0.80/top_k 20/presence_penalty 1.5; greedy when temp=0).
+          # Disable PolyStrata rule #3354's silent greedy (T=0) override on MTP models when a
+          # client omits sampling parameters (which otherwise locks agent tool calls into
+          # deterministic A->B loops under --basinkv). With --leviathan, omitted-sampling requests
+          # run lossless stochastic MTP (temp 0.7/top_p 0.95/top_k 20; instruct also inherits
+          # presence_penalty 1.5 from qwen4exp's model card), while explicit client temperature=0
+          # still strips card penalties and runs pure greedy MTP.
+          sampling = {
+            temperature = 0.7;
+            top_p = 0.95;
+            top_k = 20;
+          };
+          # Guard against runaway thinking loops.
           reasoning_loop_recovery = "stop";
           vision = {
             exe = "${polyPkg}/bin/strata-vision";
@@ -135,7 +147,7 @@
           inherit pkgs lib;
           path = modelPath;
           url = modelUrl;
-          label = "Qwen4-35B-A3B-Unbound v1.2 shard 1/2 (nokeepai IQ2_M weights + 1207 MTP, 14.00 GB)";
+          label = "Qwen4-35B-A3B-Unbound v2.0 shard 1/2 (nokeepai IQ2_M weights + 1207 MTP, 14.00 GB)";
         }}
 
         # Reuse cached stock Qwen4 IQ4_NL PLE shard (byte-identical SHA-256 419b9385..., 11520258240 B)
@@ -152,7 +164,7 @@
           inherit pkgs lib;
           path = plePath;
           url = pleUrl;
-          label = "Qwen4-35B-A3B-Unbound v1.2 shard 2/2 (IQ4_NL PLE n-gram table, 11.52 GB)";
+          label = "Qwen4-35B-A3B-Unbound v2.0 shard 2/2 (IQ4_NL PLE n-gram table, 11.52 GB)";
         }}
 
         ${ls.mkEnsureFile {
@@ -187,8 +199,8 @@
       imports = [ inputs.self.modules.nixos.llama-swap-polystrata ];
 
       services.llama-swap.settings.models.${modelId} = {
-        name = "PolyStrata · Qwen4 35B-A3B Unbound v1.2 (IQ2_M)";
-        description = "35B-A3B MoE · Unbound v1.2 uncensored + CJK leak fix + 1207 MTP · 14.00 GB + 11.52 GB PLE · 256K BasinKV (sphere/wht_int4) · CPU elastic vision";
+        name = "PolyStrata · Qwen4 35B-A3B Unbound v2.0 (IQ2_M)";
+        description = "35B-A3B MoE · Unbound v2.0 uncensored + 1207 MTP (--leviathan) · 14.00 GB + 11.52 GB PLE · 256K BasinKV (sphere/wht_int4) · CPU elastic vision";
         inherit aliases;
         useModelName = modelId;
         proxy = "http://127.0.0.1:\${PORT}";
@@ -197,7 +209,7 @@
         metadata = {
           engine = "polystrata";
           quant = "IQ2_M";
-          variant = "unbound-v1.2";
+          variant = "unbound-v2.0";
           mtp = true;
           basinkv = true;
           context = 262144;
