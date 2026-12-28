@@ -97,7 +97,7 @@
                   matchQuery.action = "refresh-hyrulecastle";
                 }
               ];
-              timeout = 10;
+              timeout = 255;
             }
           ];
 

@@ -20,7 +20,7 @@
           -o BatchMode=yes \
           -o StrictHostKeyChecking=no \
           -o UserKnownHostsFile=/dev/null \
-          -o ConnectTimeout=5 \
+          -o ConnectTimeout=255 \
           "root@${tailscaleIp}" \
           "systemd-run --on-active=1s --timer-property=AccuracySec=100ms systemctl poweroff -i"
 
@@ -42,7 +42,7 @@
           icon = poweroffIcon;
           shell = "${poweroffScript}";
           entity = "host";
-          timeout = 20;
+          timeout = 255;
           saveLogs = {
             resultsDirectory = "/var/lib/olivetin/logs/results";
             outputDirectory = "/var/lib/olivetin/logs/output";

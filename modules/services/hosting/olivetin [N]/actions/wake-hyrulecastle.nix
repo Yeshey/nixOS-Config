@@ -53,7 +53,7 @@
           icon = "⚡";
           shell = "${wakeScript}";
           entity = "host";
-          timeout = waitSeconds + 20;
+          timeout = 255;
           saveLogs = {
             resultsDirectory = "/var/lib/olivetin/logs/results";
             outputDirectory = "/var/lib/olivetin/logs/output";

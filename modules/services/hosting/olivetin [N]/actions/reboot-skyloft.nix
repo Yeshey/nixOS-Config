@@ -31,7 +31,7 @@
           icon = "🔄";
           shell = "${rebootSkyloftScript}";
           entity = "skyloft";
-          timeout = 15;
+          timeout = 255;
           saveLogs = {
             resultsDirectory = "/var/lib/olivetin/logs/results";
             outputDirectory = "/var/lib/olivetin/logs/output";

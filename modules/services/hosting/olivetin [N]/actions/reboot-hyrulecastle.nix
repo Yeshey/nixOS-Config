@@ -18,7 +18,7 @@
           -o BatchMode=yes \
           -o StrictHostKeyChecking=no \
           -o UserKnownHostsFile=/dev/null \
-          -o ConnectTimeout=5 \
+          -o ConnectTimeout=255 \
           "root@${tailscaleIp}" \
           "systemd-run --on-active=1s --timer-property=AccuracySec=100ms systemctl reboot -i"
 
@@ -40,7 +40,7 @@
           icon = "🔄";
           shell = "${rebootScript}";
           entity = "host";
-          timeout = 25;
+          timeout = 255;
           saveLogs = {
             resultsDirectory = "/var/lib/olivetin/logs/results";
             outputDirectory = "/var/lib/olivetin/logs/output";
