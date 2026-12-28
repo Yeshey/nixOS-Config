@@ -31,8 +31,9 @@
 
       personalBrowserEnvHint = ''
         The `browse` MCP server connects to the user's personal browser (Floorp on hyrulecastle over Tailscale, with their logged-in sessions and extensions).
-        When the user asks you to inspect, open, or act in their personal browser/tabs, use the `browse` MCP tools (`status`, `tabs`, `execute`, etc.).
-        Check `status` first if unsure whether their browser is currently online and paired.
+        Use your own built-in browser for general automated web tasks; use `browse` (`status`, `tabs`, `execute`) only when the user asks you to inspect, open, or act in their personal browser/tabs.
+        Check `status` first if unsure whether their browser is online—if `status` reports no connected browser, let the user know Floorp/hyrulecastle is currently offline.
+        Floorp uses the `firefox-webext` driver: always pass `world: "main"` to `eval` (isolated eval is unsupported), pass `within: "body"` to `snapshot` when searching for header/navbar controls outside `<main>`, and if a synthetic click on a link doesn't trigger navigation, read its `href` or navigate directly.
       '';
     in
     {
@@ -194,74 +195,5 @@
           })
         ]
       );
-    };
-
-  flake.modules.nixos.hermes-browse-client =
-    {
-      config,
-      lib,
-      pkgs,
-      ...
-    }:
-    let
-      cfg = config.services.hermes-browse-client;
-      proxyBin = "${pkgs.systemd}/lib/systemd/systemd-socket-proxyd";
-    in
-    {
-      options.services.hermes-browse-client = {
-        enable = lib.mkOption {
-          type = lib.types.bool;
-          default = true;
-          description = ''
-            Forward `127.0.0.1:<localPort>` over Tailscale to a remote Hermes host's
-            OpenCode Browse relay (`<relayHost>:<relayPort>`). Needed so Gecko/Firefox-based
-            browsers (such as Floorp) running the OpenCode Browse WebExtension (which strictly
-            requires a loopback relay address) can connect seamlessly over Tailscale.
-          '';
-        };
-
-        relayHost = lib.mkOption {
-          type = lib.types.str;
-          example = "100.97.153.5";
-          description = "Tailscale IP or hostname of the remote Hermes host running the browse relay bridge.";
-        };
-
-        relayPort = lib.mkOption {
-          type = lib.types.port;
-          default = 19988;
-          description = "TCP port on `relayHost` exposing the browse relay bridge.";
-        };
-
-        localPort = lib.mkOption {
-          type = lib.types.port;
-          default = 19988;
-          description = "Local loopback TCP port to listen on for the browser extension.";
-        };
-      };
-
-      config = lib.mkIf cfg.enable {
-        systemd.sockets.hermes-browse-proxy = {
-          description = "Local loopback proxy socket for remote Hermes OpenCode Browse relay";
-          wantedBy = [ "sockets.target" ];
-          listenStreams = [ "127.0.0.1:${toString cfg.localPort}" ];
-        };
-
-        systemd.services.hermes-browse-proxy = {
-          description = "Local loopback proxy to remote Hermes OpenCode Browse relay";
-          requires = [ "hermes-browse-proxy.socket" ];
-          after = [
-            "hermes-browse-proxy.socket"
-            "network.target"
-          ];
-          serviceConfig = {
-            ExecStart = "${proxyBin} --exit-idle-time=infinity ${cfg.relayHost}:${toString cfg.relayPort}";
-            DynamicUser = true;
-            PrivateTmp = true;
-            NoNewPrivileges = true;
-            ProtectSystem = "strict";
-            ProtectHome = true;
-          };
-        };
-      };
     };
 }
