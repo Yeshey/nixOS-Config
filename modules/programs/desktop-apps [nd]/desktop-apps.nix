@@ -1,3 +1,4 @@
+{ inputs, ... }:
 {
   flake.modules.homeManager.desktop-apps =
   { pkgs, lib, ... }:
@@ -28,6 +29,7 @@
           qutebrowser
           qpwgraph # change sound inputs and outputs
           resources
+          inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.desktop
 
           # gaming
           prismlauncher # polymc # prismlauncher # for Minecraft

@@ -36,14 +36,6 @@
         Use `telegram:<chat_id>` for a specific chat. Do not call `tool_search` or `manage_connections` to look up Telegram tools.
       '';
 
-      epicClaimerRelayHint = ''
-        Automated Epic Games claimer profiles (such as `epic-1` and `epic-2`) deliver their cron reports to your Bot Chat.
-        Whenever a report or cron failure arrives from an Epic Games claimer profile:
-        - If anything went wrong, failed, errored, or needs user intervention (for example: `NEEDS_USER_INTERVENTION`, a CAPTCHA / human verification challenge, login or 2FA failure, missing vault entry, checkout error, or cron job failure), immediately alert the user on Telegram with:
-          hermes send --to telegram "<profile>: <concise summary of the problem and what action is needed>"
-        - If the report starts with `OK` and everything succeeded cleanly with no errors or user intervention needed, do not send a Telegram message — just keep a brief note in Bot Chat.
-      '';
-
       environmentHint = lib.concatStringsSep "\n" cfg.environmentHints;
     in
     {
@@ -195,7 +187,6 @@
       config = lib.mkIf cfg.enable {
         services.hermes-agent-setup.environmentHints = lib.optionals telegramConfigured [
           telegramEnvHint
-          epicClaimerRelayHint
         ];
 
         # Stable UID/GID for clean permissions across host/container boundaries.

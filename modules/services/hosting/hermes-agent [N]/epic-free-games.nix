@@ -119,9 +119,9 @@
         ## Hard Rules
 
         - **Single personal account only.** Never create extra profiles or touch alt accounts.
-        - **Personal Brave only.** Never fall back to a separate local Chromium.
+        - **Personal Brave only.** Always use the `personal_browser` MCP server (`browser_new_tab`, `browser_goto`, `browser_page_info`, `browser_click`, `browser_close_tab`, etc.). Never use `browser_exec` (which runs Hermes's separate integrated Chromium) for Epic Free Games.
         - **Always release Brave on exit** (`hermes-epic-brave release`), whether claiming succeeded or failed. It automatically quits Brave *only* if this run launched it, and leaves Brave open if the user already had it running.
-        - **Never disturb existing user tabs.** Open your own tab(s) with `new_tab(...)` and close only the tab(s) you opened before finishing.
+        - **Never disturb existing user tabs.** Open your own tab(s) with `browser_new_tab` and close only the tab(s) you opened with `browser_close_tab` before finishing.
         - **Always report the outcome in your final response** (both on success and on failure)—never reply with `[SILENT]`, and do not manually call `hermes send --to telegram` (the cron job's Telegram delivery sends your final response automatically without duplicates).
 
         ## Step-by-Step Procedure
@@ -132,14 +132,13 @@
            hermes-epic-brave ensure
            ```
            If this fails (e.g. GNOME session inactive or Brave launch error), record failure and alert Telegram once, then stop.
-        3. **Claim each free game in `offers` using `browser_exec`:**
-           - Open a new tab (`new_tab("https://store.epicgames.com/en-US/free-games")` or each offer's `store_url`).
+        3. **Claim each free game in `offers` using the `personal_browser` MCP server:**
+           - Open a new tab (`browser_new_tab` to `https://store.epicgames.com/en-US/free-games` or each offer's `store_url`).
            - First check whether the user is **already logged in** to Epic Games Store.
-           - **Only if a login screen / Sign In is required:** navigate to login and call `browser_vault` (`action="list"`, then `action="fill"` with the matching Epic login handle). Never type passwords yourself or ask for passwords in chat.
-           - If the vault is locked/missing an Epic login, or if 2FA, CAPTCHA / human verification, age-gate error, or checkout failure blocks claiming: stop immediately—do not loop endlessly.
+           - If a login screen / Sign In, 2FA, CAPTCHA / human verification, age-gate error, or checkout failure blocks claiming: stop immediately—never ask for passwords in chat and do not loop endlessly.
            - For each offer in `offers`, verify whether it is already `In Library` or complete the `$0.00` Place Order checkout and confirm it is owned.
         4. **Clean up browser tabs & Brave:**
-           - Close only the tab(s) you opened during this run (`close_tab(...)`).
+           - Close only the tab(s) you opened during this run (`browser_close_tab`).
            - Run:
              ```bash
              hermes-epic-brave release
