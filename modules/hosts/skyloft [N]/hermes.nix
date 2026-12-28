@@ -48,6 +48,11 @@
         publicUrl = "https://skyloft.tailb6874b.ts.net:8444";
         telegramAllowedUsers = [ "1173067555" ];
         enableBotScreen = true;
+        browse = {
+          enable = true;
+          tailscaleBindAddress = "100.97.153.5";
+          allowedTailscaleClients = [ "100.95.244.52" ]; # hyrulecastle
+        };
       };
     };
 }

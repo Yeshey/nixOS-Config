@@ -39,6 +39,7 @@
 
       # hosting
       t3code
+      hermes-browse-client
       # speedtest-tracker
     ];
     home-manager.sharedModules = [
@@ -46,6 +47,13 @@
     ];
 
     services.t3code.desktopClientMode = true;
+
+    # Proxy 127.0.0.1:19988 -> skyloft (100.97.153.5:19988) over Tailscale so the
+    # OpenCode Browse add-on in Floorp can pair with skyloft's Hermes relay.
+    services.hermes-browse-client = {
+      enable = true;
+      relayHost = "100.97.153.5";
+    };
 
     hardware.nvidia.prime.busIds = {
       intel = "PCI:0:2:0";
