@@ -16,7 +16,6 @@
       freeProviders = [
         "cerebras"
         "cloudflare-playground"
-        "cohere"
         "duckduckgo-web"
         "gemini"
         "groq"
@@ -58,14 +57,14 @@
         HF_FILTER_URL = "https://datasets-server.huggingface.co/filter"
         HF_DATASET = "lmarena-ai/leaderboard-dataset"
         MIN_VOTES = 100
-        MAX_PROBE_CANDIDATES = 60
+        MAX_PROBE_CANDIDATES = 72
         MAX_PROBE_PER_PROVIDER = 8
         PROBE_TIMEOUT_S = 25
         HEALTHY_CACHE_TTL_S = 2 * 3600
         LIVE_OK_WINDOW_S = 2 * 3600
-        CHAT_MAX_TTFT_MS = 8000
+        CHAT_MAX_TTFT_MS = 6000
         MIN_MODELS = 2
-        MAX_PER_PROVIDER = 4
+        MAX_PER_PROVIDER = 3
 
         SUBSETS = {
             "text_coding": ("text", "coding", "rating", "rating_lower", "vote_count"),
@@ -80,6 +79,9 @@
             "whisper", "transcribe", "embed", "lyria", "veo", "seedance",
             "image", "video", "voice", "sam-", "guard", "gliner", "tts",
             "ocr", "rerank", "moderation", "audio", "robotics", "nano-banana",
+            "aqa", "deep-research", "computer-use", "translate", "cosmos",
+            "ising", "clip", "starcoder", "toolcall", "decision", "shieldgemma",
+            "bge-", "nemoretriever", "paligemma", "parse", "reward",
         )
 
 
@@ -214,6 +216,9 @@
             caps = meta.get("capabilities") or {}
             if caps.get("tool_calling") is False:
                 return False
+            ctx = meta.get("context_length") or meta.get("max_input_tokens")
+            if isinstance(ctx, (int, float)) and 0 < ctx < 64000:
+                return False
             return True
 
 
@@ -245,31 +250,44 @@
                 rows = cur.execute(
                     """
                     SELECT provider, model,
-                           count(*) as total,
-                           sum(case when status = 200 then 1 else 0 end) as ok,
-                           avg(case when status = 200 and ttft_ms > 0 then ttft_ms end) as avg_ttft,
+                           sum(case when timestamp >= datetime('now', '-24 hours') then 1 else 0 end) as total_24h,
+                           sum(case when timestamp >= datetime('now', '-24 hours') and status = 200 then 1 else 0 end) as ok_24h,
+                           avg(case when timestamp >= datetime('now', '-24 hours') and status = 200 and ttft_ms > 0 then ttft_ms end) as avg_ttft_24h,
+                           avg(case when status = 200 and ttft_ms > 0 then ttft_ms end) as avg_ttft_14d,
                            max(case when status = 200 then strftime('%s', timestamp) end) as last_ok_ts,
-                           max(case when status != 200 then strftime('%s', timestamp) end) as last_err_ts
+                           max(case when status != 200 then strftime('%s', timestamp) end) as last_err_ts,
+                           sum(case when timestamp >= datetime('now', '-7 days') and status = 200 then 1 else 0 end) as ok_7d,
+                           sum(case when timestamp >= datetime('now', '-7 days') and status IN (400, 422) then 1 else 0 end) as bad_req_7d,
+                           sum(case when status = 200 then 1 else 0 end) as ok_14d
                     FROM call_logs
-                    WHERE timestamp >= datetime('now', '-24 hours')
-                      AND status NOT IN (0, 499)
+                    WHERE timestamp >= datetime('now', '-14 days')
+                      AND status != 0
+                      AND NOT (status = 499 AND COALESCE(duration, 0) < 7500)
                       AND model NOT IN ('connection-test', 'model-sync', 'best-intelligence', 'best-chat')
                       AND provider IS NOT NULL
                     GROUP BY provider, model
                     """
                 ).fetchall()
-                for prov, model, total, ok, avg_ttft, last_ok_ts, last_err_ts in rows:
+                for prov, model, total_24h, ok_24h, avg_ttft_24h, avg_ttft_14d, last_ok_ts, last_err_ts, ok_7d, bad_req_7d, ok_14d in rows:
                     key = f"{prov}/{model}"
+                    ttft = avg_ttft_24h if avg_ttft_24h is not None else avg_ttft_14d
                     stats[key] = {
-                        "total": int(total or 0),
-                        "ok": int(ok or 0),
-                        "ttft_ms": float(avg_ttft) if avg_ttft is not None else None,
+                        "total": int(total_24h or 0),
+                        "ok": int(ok_24h or 0),
+                        "ttft_ms": float(ttft) if ttft is not None else None,
                         "last_ok_ts": int(last_ok_ts) if last_ok_ts else 0,
                         "last_err_ts": int(last_err_ts) if last_err_ts else 0,
+                        "ok_7d": int(ok_7d or 0),
+                        "bad_req_7d": int(bad_req_7d or 0),
+                        "ok_14d": int(ok_14d or 0),
                     }
             finally:
                 con.close()
             return stats
+
+
+        def is_payload_incompatible(ls):
+            return bool(ls and ls["bad_req_7d"] >= 3 and ls["ok_7d"] <= ls["bad_req_7d"])
 
 
         def model_matches_requested(requested_ms, returned_model):
@@ -498,6 +516,8 @@
                 ms = item["ms"]
                 entry = probes.get(ms)
                 ls = live_stats.get(ms)
+                if is_payload_incompatible(ls):
+                    continue
                 probe_ok = bool(entry and entry.get("ok"))
                 live_ok = int(ls["ok"]) if ls else 0
                 live_total = int(ls["total"]) if ls else 0
@@ -509,13 +529,16 @@
                 # Bayesian-smoothed trust [0..1]: prevents a 1-probe model from outranking
                 # a battle-tested workhorse, while keeping 20%-50% models considered.
                 trust = (live_ok + (2.0 if probe_ok else 0.0)) / float(live_total + 3.0)
-                if not probe_ok and trust < 0.10:
+                if trust < 0.15:
                     continue
 
                 ttft = (ls["ttft_ms"] if ls and ls.get("ttft_ms") else None) or (entry or {}).get("ttft_ms") or 5000.0
                 enriched = dict(item)
                 enriched["ttft_ms"] = float(ttft)
                 enriched["trust"] = float(trust)
+                enriched["probe_ok"] = probe_ok
+                enriched["live_ok"] = live_ok
+                enriched["live_total"] = live_total
                 healthy.append(enriched)
             return healthy
 
@@ -534,9 +557,31 @@
             return selected
 
 
-        def upsert_combo(existing_combos, cli_headers, name, display_name, models, desc, target_timeout_ms, dry_run):
+        def select_interleaved(items, max_models, max_per_provider):
+            # Round-robin by provider so top slots span distinct providers
+            buckets = {}
+            order = []
+            for item in items:
+                prov = item["prov"]
+                if prov not in buckets:
+                    buckets[prov] = []
+                    order.append(prov)
+                if len(buckets[prov]) < max_per_provider:
+                    buckets[prov].append(item)
+            selected = []
+            for rnd in range(max_per_provider):
+                for prov in order:
+                    if rnd < len(buckets[prov]):
+                        selected.append(buckets[prov][rnd])
+                        if len(selected) >= max_models:
+                            return selected
+            return selected
+
+
+        def upsert_combo(existing_combos, cli_headers, name, display_name, models, desc, target_timeout_ms, combo_timeout_ms, dry_run):
             desired_cfg = {
                 "targetTimeoutMs": target_timeout_ms,
+                "comboTimeoutMs": combo_timeout_ms,
                 "maxRetries": 0,
                 "failoverBeforeRetry": True,
             }
@@ -549,10 +594,10 @@
                     and all(cur_cfg.get(k) == v for k, v in desired_cfg.items())
                 )
                 if cur_models == models and cfg_matches:
-                    print(f"[NOOP] '{name}' already matches ({len(models)} models, priority, {target_timeout_ms}ms).")
+                    print(f"[NOOP] '{name}' already matches ({len(models)} models, priority, {target_timeout_ms}/{combo_timeout_ms}ms).")
                     return
                 if dry_run:
-                    print(f"[DRY-RUN] Would update '{name}' -> {len(models)} models (priority, {target_timeout_ms}ms).")
+                    print(f"[DRY-RUN] Would update '{name}' -> {len(models)} models (priority, {target_timeout_ms}/{combo_timeout_ms}ms).")
                     return
                 http_json(
                     f"{BASE_URL}/api/combos/{existing['id']}",
@@ -569,7 +614,7 @@
                 print(f"[UPDATED] '{name}' ({existing['id']}) -> {len(models)} models.")
             else:
                 if dry_run:
-                    print(f"[DRY-RUN] Would create '{name}' -> {len(models)} models (priority, {target_timeout_ms}ms).")
+                    print(f"[DRY-RUN] Would create '{name}' -> {len(models)} models (priority, {target_timeout_ms}/{combo_timeout_ms}ms).")
                     return
                 http_json(
                     f"{BASE_URL}/api/combos",
@@ -591,6 +636,8 @@
             # Map base model ID -> highest normalized [0.40, 0.98] score per category
             desired = {}
             for item in scored_candidates:
+                if not item.get("ranked"):
+                    continue
                 base_id = canonical_model_id(item["ms"])
                 for cat, raw_score in (("coding", item["intel"]), ("default", item["chat"])):
                     if raw_score is None:
@@ -677,63 +724,109 @@
                 raise RuntimeError("LMArena leaderboards returned empty results")
             latest_date = max(dates) if dates else "latest"
 
-            # 3. Score reachable chat-capable models across present subsets
+            # 3. Load cache & live stats BEFORE building the probe pool so quarantined
+            #    dead models don't starve healthy backups of per-provider probe slots.
+            cache = load_cache()
+            live_stats = read_call_log_stats()
+            probes_cache = cache.get("probes") or {}
+            now = int(time.time())
+
             scored = []
             for ms, prov in eligible.items():
                 if not is_chat_capable(ms, meta_by_id.get(ms, {})):
                     continue
+                ls = live_stats.get(ms)
                 bare = canonical_model_id(ms)
                 hits = {}
                 for skey, tbl in tables.items():
                     hit = lookup_subset(bare, tbl)
                     if hit:
                         hits[skey] = hit
-                if not hits:
-                    continue
-                intel = blend_scores(hits, INTEL_WEIGHTS)
-                chat = blend_scores(hits, CHAT_WEIGHTS)
-                if intel is None:
-                    continue
+                if hits:
+                    intel = blend_scores(hits, INTEL_WEIGHTS)
+                    chat = blend_scores(hits, CHAT_WEIGHTS)
+                    if intel is None:
+                        continue
+                    ranked = True
+                    sources = sorted(hits.keys())
+                else:
+                    # Keep unranked chat-capable models (e.g. fast nemotron/flint/cerebras)
+                    # with a modest baseline so best-chat always has fast fallbacks.
+                    intel = 0.18
+                    chat = 0.22
+                    ranked = False
+                    sources = ["unranked"]
                 scored.append({
                     "ms": ms,
                     "prov": prov,
                     "intel": intel,
                     "chat": chat if chat is not None else intel,
-                    "sources": sorted(hits.keys()),
+                    "ranked": ranked,
+                    "sources": sources,
+                    "proven": bool(ls and ls["ok_14d"] >= 3),
                 })
 
-            scored.sort(key=lambda x: (-x["intel"], x["ms"]))
-            pool = select_with_provider_cap(scored, max_models=MAX_PROBE_CANDIDATES, max_per_provider=MAX_PROBE_PER_PROVIDER)
+            # Active pool excludes payload-incompatible models and currently quarantined dead models
+            active_for_probe = []
+            for item in scored:
+                ms = item["ms"]
+                ls = live_stats.get(ms)
+                if is_payload_incompatible(ls):
+                    continue
+                entry = probes_cache.get(ms)
+                if entry and not entry.get("ok") and now < int(entry.get("next_check_at") or 0):
+                    # Keep if it had live successes in 24h (so evaluate_health still considers it)
+                    if not (ls and ls["ok"] > 0):
+                        continue
+                active_for_probe.append(item)
+
+            active_for_probe.sort(
+                key=lambda x: (-(x["intel"] + (0.35 if x["proven"] else 0.0)), x["ms"])
+            )
+            pool = select_interleaved(
+                active_for_probe,
+                max_models=MAX_PROBE_CANDIDATES,
+                max_per_provider=MAX_PROBE_PER_PROVIDER,
+            )
 
             # 4. Verify live health & TTFT via SQLite call_logs + cached background prober
-            cache = load_cache()
-            live_stats = read_call_log_stats()
             healthy = evaluate_health(pool, live_stats, cache, api_key, skip_probes=args.skip_probes)
 
             if not args.dry_run:
                 save_cache(cache)
 
-            # 5. Rank best-intelligence (intelligence scaled smoothly by trust level)
-            for x in healthy:
-                # Gently penalize models that average slower than the 25s combo timeout
+            # 5. Rank best-intelligence (LMArena-ranked intelligence scaled smoothly by trust)
+            intel_pool = [x for x in healthy if x.get("ranked")]
+            if len(intel_pool) < MIN_MODELS:
+                intel_pool = list(healthy)
+            for x in intel_pool:
                 timeout_factor = 0.85 if x["ttft_ms"] > 25000 else 1.0
                 x["intel_rank"] = x["intel"] * (0.45 + 0.55 * x["trust"]) * timeout_factor
-            intel_ranked = sorted(healthy, key=lambda x: (-x["intel_rank"], x["ttft_ms"], x["ms"]))
-            intel_selected = select_with_provider_cap(intel_ranked, max_models=15)
+            intel_ranked = sorted(intel_pool, key=lambda x: (-x["intel_rank"], x["ttft_ms"], x["ms"]))
+            intel_selected = select_with_provider_cap(intel_ranked, max_models=15, max_per_provider=MAX_PER_PROVIDER)
 
-            # 6. Rank best-chat (intelligence + responsiveness + trust, strict TTFT ceiling)
-            chat_eligible = [x for x in healthy if x["ttft_ms"] <= CHAT_MAX_TTFT_MS]
+            # 6. Rank best-chat (fast & reliable first, diversified across providers)
+            def is_chat_reliable(x, max_ttft):
+                if not x.get("probe_ok") or x["ttft_ms"] > max_ttft or x["trust"] < 0.60:
+                    return False
+                if x["live_total"] >= 3 and (x["live_ok"] / float(x["live_total"])) < 0.65:
+                    return False
+                return True
+
+            chat_eligible = [x for x in healthy if is_chat_reliable(x, CHAT_MAX_TTFT_MS)]
+            if len(chat_eligible) < MIN_MODELS:
+                chat_eligible = [x for x in healthy if is_chat_reliable(x, 10000)]
             for x in chat_eligible:
-                speed = 1.0 / (1.0 + x["ttft_ms"] / 4000.0)
-                x["chat_rank"] = 0.65 * x["chat"] + 0.15 * speed + 0.20 * x["trust"]
+                speed = 1.0 / (1.0 + x["ttft_ms"] / 2500.0)
+                x["chat_rank"] = 0.35 * x["chat"] + 0.35 * speed + 0.30 * x["trust"]
             chat_ranked = sorted(chat_eligible, key=lambda x: (-x["chat_rank"], x["ttft_ms"], x["ms"]))
-            chat_selected = select_with_provider_cap(chat_ranked, max_models=12)
+            chat_selected = select_interleaved(chat_ranked, max_models=15, max_per_provider=2)
 
             print(f"\n=== best-intelligence (snapshot {latest_date}, {len(intel_selected)} healthy/{len(pool)} checked) ===")
             for idx, x in enumerate(intel_selected, 1):
                 print(f"  {idx:2d}. rank={x['intel_rank']:.3f} (intel={x['intel']:.3f}, trust={x['trust']:.0%})  ttft={x['ttft_ms']:5.0f}ms  {x['ms']:44s}  [{','.join(x['sources'])}]")
 
-            print(f"\n=== best-chat (TTFT <= {CHAT_MAX_TTFT_MS}ms, {len(chat_selected)} healthy) ===")
+            print(f"\n=== best-chat (TTFT <= {CHAT_MAX_TTFT_MS}ms, {len(chat_selected)} healthy, provider-interleaved) ===")
             for idx, x in enumerate(chat_selected, 1):
                 print(f"  {idx:2d}. score={x['chat_rank']:.3f} (chat={x['chat']:.3f}, trust={x['trust']:.0%})  ttft={x['ttft_ms']:5.0f}ms  {x['ms']}")
 
@@ -752,6 +845,7 @@
                     models=[x["ms"] for x in intel_selected],
                     desc=f"Auto-synced verified-healthy top models from LMArena multi-subset ({latest_date}, {len(intel_selected)} models).",
                     target_timeout_ms=25000,
+                    combo_timeout_ms=60000,
                     dry_run=args.dry_run,
                 )
             else:
@@ -764,8 +858,9 @@
                     name="best-chat",
                     display_name="Best Chat",
                     models=[x["ms"] for x in chat_selected],
-                    desc=f"Auto-synced smart & responsive models (TTFT <= {CHAT_MAX_TTFT_MS // 1000}s, LMArena {latest_date}, {len(chat_selected)} models).",
-                    target_timeout_ms=12000,
+                    desc=f"Auto-synced fast & reliable multi-provider chat models (TTFT <= {CHAT_MAX_TTFT_MS // 1000}s, LMArena {latest_date}, {len(chat_selected)} models).",
+                    target_timeout_ms=8000,
+                    combo_timeout_ms=25000,
                     dry_run=args.dry_run,
                 )
             else:
@@ -819,8 +914,8 @@
         wantedBy = [ "timers.target" ];
         timerConfig = {
           OnBootSec = "2m";
-          OnUnitActiveSec = "1h";
-          RandomizedDelaySec = "5m";
+          OnUnitActiveSec = "30m";
+          RandomizedDelaySec = "3m";
           Persistent = true;
         };
       };
