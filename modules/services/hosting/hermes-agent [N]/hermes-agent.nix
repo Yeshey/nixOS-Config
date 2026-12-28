@@ -298,6 +298,12 @@
             browser = {
               executable_path = "${pkgs.chromium}/bin/chromium";
               headed = cfg.enableBotScreen;
+              # Keep the per-profile Bot Desktop cookie jar for every launch, even when
+              # the screen is not up yet (same path desktop_profile.profile_dir() uses).
+              user_data_dir = "bot-desktop/browser-profile";
+              # Opt out of Blink's AutomationControlled feature so navigator.webdriver is
+              # false; reduces obvious bot fingerprints on sites with Cloudflare Turnstile.
+              chromium_args = [ "--disable-blink-features=AutomationControlled" ];
             };
 
             approvals.mode = "off";
