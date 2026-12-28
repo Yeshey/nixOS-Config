@@ -67,7 +67,7 @@
           -fit off --no-warmup \
           --load-mode mmap --lazy-mode on ${lib.optionalString cudaEnabled "-ngl 99 -cmoe --no-op-offload -ot per_layer_token_embd=CPU"} \
           -c 163840 -np 1 \
-          -cram 3072 -ctxcp 32 -cms 2048 \
+          -cram 1024 -ctxcp 16 -cms 4096 \
           -b 2048 -ub 512 \
           -ctk q8_0 -ctv q8_0 \
           --flash-attn on \
