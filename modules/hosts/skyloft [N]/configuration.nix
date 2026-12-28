@@ -60,6 +60,9 @@
       extraPath = [ "${pkgs.uv}/bin" ];
     };
 
+    # Unload idle llama-swap models after 1h 15min (4500s) instead of the 15min base default.
+    services.llama-swap.settings.globalTTL = 4500;
+
     # Secrets consumed by T3 Code workflows & HillClimbBolsa judge (runs as yeshey)
     sops.secrets = {
       "t3coder_bot" = {
@@ -124,6 +127,10 @@
         "/var/lib/hermes/.hermes/profiles/*/logs"
         "/var/lib/hermes/.hermes/browser-profile"
         "/var/lib/hermes/.hermes/bot-desktop/browser-profile"
+        "/var/lib/hermes/.hermes/profiles/*/bot-desktop/browser-profile"
+        "/var/lib/hermes/.hermes/profiles/*/bot-desktop/xdg/.cache"
+        "/var/lib/hermes/.hermes/profiles/*/bot-desktop/launcher.log"
+        "/var/lib/hermes/.hermes/profiles/*/bot-desktop/rfb.sock"
         "/var/lib/hermes/.hermes/bot-desktop/xdg/.cache"
         "/var/lib/hermes/.hermes/bot-desktop/launcher.log"
         "/var/lib/hermes/.hermes/bot-desktop/rfb.sock"

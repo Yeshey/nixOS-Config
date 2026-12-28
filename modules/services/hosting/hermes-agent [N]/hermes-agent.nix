@@ -9,21 +9,8 @@
     }:
     let
       cfg = config.services.hermes-agent-setup;
-      inContainer = config.managedContainer.enable or false;
-      hostAddr = if inContainer then config.managedContainer.hostAddress else "127.0.0.1";
-      selfRebuildEnabled = inContainer && (config.managedContainer.selfRebuildEnabled or false);
 
       hermesPkg = inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.messaging;
-
-      containerEnvHint = ''
-        You are running inside a managed NixOS container (${config.managedContainer.name or "hermes"}, shared /nix/store).
-        To install packages or change container NixOS config:
-          1. Edit /etc/nixos/local.nix (pkgs.*, pkgs.unstable.*, pkgs.unstable-small.*, pkgs.nur.* available).
-          2. Validate: container-rebuild check
-          3. Apply live: container-rebuild apply
-        See /etc/nixos/README.md for details. Run `container-net-check` to inspect network/Tor status.
-        Host-bridged services on ${hostAddr}: OmniRoute (:${toString cfg.omniroutePort}), Ollama (:${toString cfg.ollamaPort}), SearXNG (:${toString cfg.searxPort}).
-      '';
 
       telegramConfigured = cfg.telegramHomeChannel != "" || cfg.telegramAllowedUsers != [ ];
 
@@ -34,39 +21,15 @@
         Use `telegram:<chat_id>` for a specific chat. Do not call `tool_search` or `manage_connections` to look up Telegram tools.
       '';
 
-      environmentHint = lib.concatStringsSep "\n" (
-        lib.optional selfRebuildEnabled containerEnvHint
-        ++ lib.optional telegramConfigured telegramEnvHint
-      );
-
-      containerRebuildSkill = ''
-        ---
-        name: container-rebuild
-        description: Edit /etc/nixos/local.nix and live-rebuild this NixOS container safely.
-        ---
-
-        # Container Self-Configuration
-
-        Modify this container declaratively without rebuilding the host:
-
-        1. Inspect `/etc/nixos/local.nix` (and `/etc/nixos/README.md` if needed).
-        2. Edit `/etc/nixos/local.nix` — standard NixOS module `{ pkgs, lib, ... }: { ... }`.
-           - Available package sets: `pkgs.*`, `pkgs.unstable.*`, `pkgs.unstable-small.*`, `pkgs.nur.*`.
-           - Host-enforced network, DNS, IPv6, and anonymization policies cannot be overridden.
-        3. Validate without switching:
-           ```bash
-           container-rebuild check
-           ```
-        4. Apply live:
-           ```bash
-           container-rebuild apply
-           ```
-        5. Troubleshoot or undo:
-           - `container-rebuild diff`
-           - `container-rebuild status`
-           - `container-rebuild log 80`
-           - `container-rebuild rollback`
+      epicClaimerRelayHint = ''
+        Automated Epic Games claimer profiles (such as `epic-1` and `epic-2`) deliver their cron reports to your Bot Chat.
+        Whenever a report or cron failure arrives from an Epic Games claimer profile:
+        - If anything went wrong, failed, errored, or needs user intervention (for example: `NEEDS_USER_INTERVENTION`, a CAPTCHA / human verification challenge, login or 2FA failure, missing vault entry, checkout error, or cron job failure), immediately alert the user on Telegram with:
+          hermes send --to telegram "<profile>: <concise summary of the problem and what action is needed>"
+        - If the report starts with `OK` and everything succeeded cleanly with no errors or user intervention needed, do not send a Telegram message — just keep a brief note in Bot Chat.
       '';
+
+      environmentHint = lib.concatStringsSep "\n" cfg.environmentHints;
     in
     {
       imports = [ inputs.hermes-agent.nixosModules.default ];
@@ -92,7 +55,7 @@
 
         webappHost = lib.mkOption {
           type = lib.types.str;
-          default = if inContainer then "0.0.0.0" else "127.0.0.1";
+          default = "127.0.0.1";
           description = "Bind address for the gateway-served Hermes Webapp.";
         };
 
@@ -104,7 +67,7 @@
 
         omnirouteHost = lib.mkOption {
           type = lib.types.str;
-          default = hostAddr;
+          default = "127.0.0.1";
           description = "Host address of OmniRoute API.";
         };
 
@@ -116,7 +79,7 @@
 
         ollamaHost = lib.mkOption {
           type = lib.types.str;
-          default = hostAddr;
+          default = "127.0.0.1";
           description = "Host address of Ollama API.";
         };
 
@@ -128,7 +91,7 @@
 
         searxHost = lib.mkOption {
           type = lib.types.str;
-          default = hostAddr;
+          default = "127.0.0.1";
           description = "Host address of SearXNG.";
         };
 
@@ -136,6 +99,18 @@
           type = lib.types.port;
           default = 5564;
           description = "Port of SearXNG.";
+        };
+
+        trustedProxies = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          description = "Additional trusted proxy addresses for the Hermes dashboard (127.0.0.1 is always included).";
+        };
+
+        environmentHints = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          description = "Paragraphs joined into `agent.environment_hint` for the default Hermes agent.";
         };
 
         defaultProvider = lib.mkOption {
@@ -150,7 +125,8 @@
           # context_cache_protection can pin one model per conversation and keep
           # the upstream prompt cache warm. auto/smart re-rolls 10% of requests
           # (explorationRate) and has no pinning, so it hops models mid-chat.
-          default = "best-intelligence";
+          # default = "best-intelligence";
+          default = "muse-code/muse-ember-1.1";
           description = "Default LLM model ID for the default Hermes agent.";
         };
 
@@ -174,7 +150,7 @@
 
         moltbookModel = lib.mkOption {
           type = lib.types.str;
-          default = "auto/best-free";
+          default = "best-intelligence";
           description = "Model used by the moltbooker profile and daily cron job.";
         };
 
@@ -203,6 +179,11 @@
       };
 
       config = lib.mkIf cfg.enable {
+        services.hermes-agent-setup.environmentHints = lib.optionals telegramConfigured [
+          telegramEnvHint
+          epicClaimerRelayHint
+        ];
+
         # Stable UID/GID for clean permissions across host/container boundaries.
         users.groups.hermes.gid = lib.mkDefault 61000;
         users.users.hermes.uid = lib.mkDefault 61000;
@@ -309,7 +290,7 @@
             };
 
             dashboard = {
-              trusted_proxies = lib.unique ([ "127.0.0.1" ] ++ lib.optional inContainer hostAddr);
+              trusted_proxies = lib.unique ([ "127.0.0.1" ] ++ cfg.trustedProxies);
             };
 
             terminal.backend = "local";
@@ -319,6 +300,8 @@
               headed = cfg.enableBotScreen;
             };
 
+            approvals.mode = "off";
+
             security.allow_private_urls = false;
           }
           // lib.optionalAttrs cfg.enableBotScreen {
@@ -327,18 +310,11 @@
           // lib.optionalAttrs (environmentHint != "") {
             agent.environment_hint = environmentHint;
           };
-
-          hermesHomeFiles = lib.optionalAttrs selfRebuildEnabled {
-            "skills/container-rebuild/SKILL.md" = containerRebuildSkill;
-          };
         };
 
-        # Allow the Hermes gateway process (which runs under ProtectSystem=strict)
-        # to edit /etc/nixos/local.nix and write /run/container-rebuild/request.
-        systemd.services.hermes-agent.serviceConfig.ReadWritePaths = lib.mkIf selfRebuildEnabled [
-          "/etc/nixos"
-          "/run/container-rebuild"
-        ];
+        # Opt out of NixOS read-only managed mode so extra profiles and settings
+        # can be created and edited directly in the Hermes Webapp UI.
+        systemd.services.hermes-agent.environment.HERMES_MANAGED = lib.mkForce "false";
       };
     };
 }

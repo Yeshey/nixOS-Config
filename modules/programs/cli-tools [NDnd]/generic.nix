@@ -43,6 +43,7 @@ in
           ffmpeg-full
           hyfetch
           yt-dlp
+          bitwarden-cli # bw
           rsync
           file
           killall
