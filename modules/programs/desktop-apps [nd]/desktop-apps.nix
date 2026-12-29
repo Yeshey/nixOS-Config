@@ -29,7 +29,7 @@
           qutebrowser
           qpwgraph # change sound inputs and outputs
           resources
-          inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.desktop
+          # inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.desktop
 
           # gaming
           prismlauncher # polymc # prismlauncher # for Minecraft
