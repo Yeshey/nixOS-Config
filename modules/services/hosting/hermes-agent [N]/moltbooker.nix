@@ -89,6 +89,14 @@
           "vision"
         ];
         terminal.cwd = "${profileDir}/workspace";
+        compression = {
+          enabled = true;
+          threshold_tokens = 45000;
+          idle_compact_after_seconds = 1800;
+          proactive_prune_tokens = 28000;
+          protect_first_n = 0;
+          protect_last_n = 12;
+        };
         security.allow_private_urls = false;
       };
 
