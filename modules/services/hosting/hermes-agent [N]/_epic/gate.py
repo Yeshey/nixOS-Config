@@ -11,7 +11,9 @@ import fcntl
 import json
 import os
 import re
+import sqlite3
 import tempfile
+import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,6 +33,9 @@ HERMES_HOME = Path(os.environ.get("HERMES_HOME") or DEFAULT_HERMES_HOME)
 STATE_DIR = HERMES_HOME / "epic-free-games"
 STATE_FILE = STATE_DIR / "state.json"
 LOCK_FILE = STATE_DIR / "state.lock"
+AUTO_TRIGGER_MARKER = STATE_DIR / "auto-trigger.json"
+CRON_JOBS_FILE = HERMES_HOME / "cron" / "jobs.json"
+CRON_EXECUTIONS_DB = HERMES_HOME / "cron" / "executions.db"
 
 
 def now_utc() -> datetime:
@@ -213,6 +218,86 @@ def emit(payload: dict) -> None:
     print(json.dumps(payload, separators=(",", ":"), sort_keys=True))
 
 
+def auto_trigger_active() -> bool:
+    """Return True while trigger_server.py is actively invoking an automated online/resume run."""
+    if not AUTO_TRIGGER_MARKER.is_file():
+        return False
+    try:
+        marker = json.loads(AUTO_TRIGGER_MARKER.read_text(encoding="utf-8"))
+        if not isinstance(marker, dict):
+            return False
+        started_at = float(marker.get("started_at") or 0.0)
+        if started_at <= 0 or (time.time() - started_at) > 600.0:
+            return False
+        pid = int(marker.get("pid") or 0)
+        if pid > 0 and not Path(f"/proc/{pid}").exists():
+            return False
+        return True
+    except Exception:
+        return False
+
+
+def find_epic_job_ids() -> list[str]:
+    if not CRON_JOBS_FILE.is_file():
+        return []
+    try:
+        data = json.loads(CRON_JOBS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    jobs = data.get("jobs") if isinstance(data, dict) else data
+    if not isinstance(jobs, list):
+        return []
+    matched: list[str] = []
+    for job in jobs:
+        if not isinstance(job, dict):
+            continue
+        script = str(job.get("script") or "").strip()
+        name = str(job.get("name") or "").strip().lower()
+        if script.endswith("epic-free-games-gate.py") or name == "epic free games":
+            jid = str(job.get("id") or "").strip()
+            if jid:
+                matched.append(jid)
+    return matched
+
+
+def is_manual_run() -> bool:
+    """Detect an explicit manual cron run (UI 'Run Now' or manual `hermes cron run`).
+
+    Scheduled ticks set ``scheduled_instant`` in Hermes's executions.db; automated
+    login/resume pings from trigger_server.py hold ``auto-trigger.json``. Manual runs
+    have an active execution row with no ``scheduled_instant`` and no auto-trigger marker.
+    """
+    if os.environ.get("HERMES_EPIC_ALLOW_FAILED_RETRY", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if auto_trigger_active():
+        return False
+    if not CRON_EXECUTIONS_DB.is_file():
+        return False
+    job_ids = find_epic_job_ids()
+    if not job_ids:
+        return False
+    try:
+        con = sqlite3.connect(f"file:{CRON_EXECUTIONS_DB}?mode=ro", uri=True, timeout=2.0)
+        try:
+            placeholders = ",".join("?" for _ in job_ids)
+            row = con.execute(
+                f"""
+                SELECT id FROM executions
+                WHERE job_id IN ({placeholders})
+                  AND status IN ('claimed', 'running')
+                  AND (scheduled_instant IS NULL OR scheduled_instant = '')
+                ORDER BY rowid DESC
+                LIMIT 1
+                """,
+                job_ids,
+            ).fetchone()
+            return row is not None
+        finally:
+            con.close()
+    except Exception:
+        return False
+
+
 def control_status() -> dict:
     status = http_get_json(CONTROL_URL.rstrip("/") + "/status", timeout=5.0)
     if not isinstance(status, dict):
@@ -277,6 +362,8 @@ def main() -> None:
         public_upcoming = [public_offer(o) for o in upcoming[:12]]
 
         dry_run = os.environ.get("HERMES_EPIC_GATE_DRY_RUN", "").strip().lower() in ("1", "true", "yes")
+        manual_run = is_manual_run()
+        is_retry = False
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         with LOCK_FILE.open("a+", encoding="utf-8") as lock_fh:
             fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
@@ -284,28 +371,40 @@ def main() -> None:
                 state = load_state()
                 existing = state["windows"].get(window_id)
                 if isinstance(existing, dict):
-                    emit(
-                        {
-                            "wakeAgent": False,
-                            "reason": "window_already_processed",
-                            "window_id": window_id,
-                            "status": existing.get("status"),
-                            "checked_at": iso(now),
-                        }
-                    )
-                    return
+                    existing_status = existing.get("status")
+                    if existing_status == "failed" and manual_run:
+                        is_retry = True
+                    else:
+                        emit(
+                            {
+                                "wakeAgent": False,
+                                "reason": "window_already_processed",
+                                "window_id": window_id,
+                                "status": existing_status,
+                                "manual_run": manual_run,
+                                "checked_at": iso(now),
+                            }
+                        )
+                        return
 
                 if not dry_run:
-                    state["windows"][window_id] = {
+                    prev_attempts = int((existing or {}).get("attempt_count") or (1 if isinstance(existing, dict) else 0))
+                    entry = {
                         "window_id": window_id,
                         "status": "attempted",
                         "window_start": window_id,
                         "window_end": iso(window_end),
-                        "discovered_at": iso(now),
+                        "discovered_at": (existing or {}).get("discovered_at") or iso(now),
                         "attempted_at": iso(now),
+                        "attempt_count": prev_attempts + 1,
                         "offers": public_active,
                         "holiday": holiday,
                     }
+                    if is_retry and isinstance(existing, dict):
+                        entry["previous_status"] = existing.get("status")
+                        if existing.get("summary"):
+                            entry["previous_summary"] = existing.get("summary")
+                    state["windows"][window_id] = entry
                     state["updated_at"] = iso(now)
                     state["last_checked_at"] = iso(now)
                     write_state(state)
@@ -315,6 +414,8 @@ def main() -> None:
         context = {
             "wakeAgent": True,
             "event": "claim_epic_free_games",
+            "retry": is_retry,
+            "manual_run": manual_run,
             "generated_at": iso(now),
             "window_id": window_id,
             "window_start": window_id,

@@ -47,6 +47,51 @@
               exec env HERMES_HOME="$hermes_home" HERMES_EPIC_GATE_DRY_RUN=1 \
                 python3 "$hermes_home/scripts/epic-free-games-gate.py"
               ;;
+            reset)
+              target="''${2:---failed}"
+              exec python3 - "$hermes_home" "$target" <<'PY'
+          import fcntl, json, os, sys, tempfile
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          hermes_home = Path(sys.argv[1])
+          target = sys.argv[2]
+          state_dir = hermes_home / "epic-free-games"
+          state_file = state_dir / "state.json"
+          lock_file = state_dir / "state.lock"
+          now = datetime.now(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+          state_dir.mkdir(parents=True, exist_ok=True)
+          removed = []
+          with lock_file.open("a+", encoding="utf-8") as lfh:
+              fcntl.flock(lfh.fileno(), fcntl.LOCK_EX)
+              try:
+                  if state_file.exists():
+                      data = json.loads(state_file.read_text(encoding="utf-8"))
+                  else:
+                      data = {"version": 1, "windows": {}}
+                  windows = data.setdefault("windows", {})
+                  if target == "--failed":
+                      keys = [k for k, v in list(windows.items()) if isinstance(v, dict) and v.get("status") == "failed"]
+                  else:
+                      keys = [target] if target in windows else []
+                  for k in keys:
+                      windows.pop(k, None)
+                      removed.append(k)
+                  if removed:
+                      data["updated_at"] = now
+                      fd, tmp = tempfile.mkstemp(prefix="state.", suffix=".tmp", dir=str(state_dir))
+                      with os.fdopen(fd, "w", encoding="utf-8") as tfh:
+                          json.dump(data, tfh, indent=2, sort_keys=True)
+                          tfh.write("\n")
+                          tfh.flush()
+                          os.fsync(tfh.fileno())
+                      os.replace(tmp, state_file)
+              finally:
+                  fcntl.flock(lfh.fileno(), fcntl.LOCK_UN)
+          print(json.dumps({"ok": True, "removed": removed}))
+          PY
+              ;;
             record)
               window_id="''${2:-}"
               status_val="''${3:-}"
@@ -99,7 +144,7 @@
           PY
               ;;
             *)
-              echo "Usage: hermes-epic-brave <status|ensure|release|record|gate-test>" >&2
+              echo "Usage: hermes-epic-brave <status|ensure|release|record|reset|gate-test>" >&2
               exit 2
               ;;
           esac
@@ -134,8 +179,10 @@
            If this fails (e.g. GNOME session inactive or Brave launch error), record failure and alert Telegram once, then stop.
         3. **Claim each free game in `offers` using the `personal_browser` MCP server:**
            - Open a new tab (`browser_new_tab` to `https://store.epicgames.com/en-US/free-games` or each offer's `store_url`).
-           - First check whether the user is **already logged in** to Epic Games Store.
-           - If a login screen / Sign In, 2FA, CAPTCHA / human verification, age-gate error, or checkout failure blocks claiming: stop immediately—never ask for passwords in chat and do not loop endlessly.
+           - Wait for the offer page to finish rendering before inspecting buttons (`In Library` vs `Get`).
+           - **Important — Epic silent SSO bounce:** Clicking `Get` routinely bounces through `https://www.epicgames.com/id/login?...&purchaseIntentId=...` for 2–5 seconds (often with an empty body while redirecting) to refresh the store auth token before redirecting straight back to checkout. **Do NOT declare a login wall just because `location.href` briefly contains `/id/login` or `body` is empty.** Wait up to ~15 seconds (polling every 2–3 seconds) for redirects and the checkout modal/iframe to settle.
+           - Only treat it as a login wall if the page **remains** on `/id/login` after loading and renders an actual sign-in form (e.g. email/password inputs or Sign In provider buttons).
+           - If an actual login screen, 2FA, CAPTCHA / human verification, age-gate error, or checkout failure blocks claiming: stop immediately—never ask for passwords in chat and do not loop endlessly.
            - For each offer in `offers`, verify whether it is already `In Library` or complete the `$0.00` Place Order checkout and confirm it is owned.
         4. **Clean up browser tabs & Brave:**
            - Close only the tab(s) you opened during this run (`browser_close_tab`).
@@ -153,7 +200,7 @@
              ```bash
              hermes-epic-brave record "<window_id>" failed "<concise reason>"
              ```
-             Then finish with a concise 1–2 line failure summary naming the error and any user action needed (the cron job's Telegram delivery will send your final response automatically).
+             Then finish with a concise 1–2 line failure summary naming the error and any user action needed (note that manually re-running the cron job will automatically retry a `failed` window; do not promise that tomorrow's scheduled run will claim an offer whose window expires at tomorrow's drop).
         6. **Holiday / daily event check:**
            - Check `holiday` and `upcoming_offers` from the gate output.
            - The recurring `"Epic Free Games"` cron job at `5 16 * * *` UTC (plus `hyrulecastle`'s login/resume trigger) already handles both weekly Thursday 16:00 UTC drops and daily 16:00 UTC Holiday/Mystery Games drops automatically without double-claiming (each drop has its own `window_id`).

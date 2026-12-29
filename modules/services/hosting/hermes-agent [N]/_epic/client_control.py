@@ -16,6 +16,8 @@ from __future__ import annotations
 import json
 import os
 import pwd
+import re
+import signal
 import socket
 import subprocess
 import threading
@@ -88,10 +90,87 @@ def brave_unit_active() -> bool:
     return res.returncode == 0
 
 
-def is_owned() -> bool:
+def read_proc_starttime(pid: int) -> str | None:
+    try:
+        raw = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        rparen = raw.rfind(")")
+        if rparen < 0:
+            return None
+        fields = raw[rparen + 2 :].split()
+        # Field 22 in /proc/<pid>/stat is index 19 after comm (field 2).
+        return fields[19] if len(fields) > 19 else None
+    except OSError:
+        return None
+
+
+def read_proc_scope_unit(pid: int) -> str | None:
+    try:
+        raw = Path(f"/proc/{pid}/cgroup").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in raw.splitlines():
+        m = re.search(r"/([^/]+\.scope)$", line.strip())
+        if m:
+            return m.group(1)
+    return None
+
+
+def find_brave_main_pid(uid: int) -> int | None:
+    """Return the main Brave browser PID for `uid` (excluding helper/zygote/gpu children)."""
+    candidates: list[tuple[int, int]] = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        try:
+            st = entry.stat()
+            if st.st_uid != uid:
+                continue
+            cmdline = (entry / "cmdline").read_bytes().decode("utf-8", errors="replace").split("\0")
+        except OSError:
+            continue
+        if not cmdline or "/opt/brave.com/brave/brave" not in cmdline[0]:
+            continue
+        if any(arg.startswith("--type=") for arg in cmdline[1:]):
+            continue
+        starttime = read_proc_starttime(pid)
+        if starttime and starttime.isdigit():
+            candidates.append((int(starttime), pid))
+    if not candidates:
+        return None
+    candidates.sort()
+    return candidates[0][1]
+
+
+def load_owned() -> dict | None:
     if not OWNED_FILE.exists():
+        return None
+    try:
+        raw = OWNED_FILE.read_text(encoding="utf-8").strip()
+        if not raw:
+            return None
+        if raw.startswith("{"):
+            data = json.loads(raw)
+            return data if isinstance(data, dict) else None
+        # Legacy marker ("1")
+        return {"legacy": True}
+    except Exception:
+        return {"legacy": True}
+
+
+def owned_process_alive(meta: dict) -> bool:
+    pid = meta.get("pid")
+    starttime = meta.get("starttime")
+    if not isinstance(pid, int) or pid <= 0 or not isinstance(starttime, str) or not starttime:
         return False
-    if brave_unit_active():
+    return read_proc_starttime(pid) == starttime
+
+
+def is_owned() -> bool:
+    meta = load_owned()
+    if meta is None:
+        return False
+    if owned_process_alive(meta) or brave_unit_active():
         return True
     try:
         OWNED_FILE.unlink()
@@ -100,10 +179,11 @@ def is_owned() -> bool:
     return False
 
 
-def set_owned(value: bool) -> None:
+def set_owned(value: bool, meta: dict | None = None) -> None:
     RUN_DIR.mkdir(parents=True, exist_ok=True)
     if value:
-        OWNED_FILE.write_text("1\n", encoding="utf-8")
+        payload = meta if isinstance(meta, dict) else {}
+        OWNED_FILE.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
     else:
         try:
             OWNED_FILE.unlink()
@@ -283,6 +363,17 @@ def ensure_brave() -> tuple[int, dict]:
         deadline = time.monotonic() + 30.0
         while time.monotonic() < deadline:
             if cdp_ready():
+                pid = find_brave_main_pid(uid)
+                meta: dict[str, object] = {}
+                if pid is not None:
+                    meta["pid"] = pid
+                    st = read_proc_starttime(pid)
+                    if st:
+                        meta["starttime"] = st
+                    scope = read_proc_scope_unit(pid)
+                    if scope:
+                        meta["scope"] = scope
+                set_owned(True, meta)
                 return 200, {
                     "ok": True,
                     "launched": True,
@@ -306,14 +397,41 @@ def ensure_brave() -> tuple[int, dict]:
 
 def release_brave() -> tuple[int, dict]:
     with BRAVE_LOCK:
-        if not is_owned():
+        meta = load_owned()
+        if meta is None or not (owned_process_alive(meta) or brave_unit_active()):
+            set_owned(False)
             return 200, {
                 "ok": True,
                 "closed": False,
                 "brave_owned": False,
                 "reason": "not_owned",
             }
+
+        # Brave/Chromium relocates itself into an app-org.chromium.Chromium-<pid>.scope
+        # transient user scope, escaping epic-free-games-brave.service. Send graceful
+        # SIGTERM to the verified main PID first, then stop both the service and scope.
+        pid = meta.get("pid")
+        scope = meta.get("scope")
+        if owned_process_alive(meta) and isinstance(pid, int):
+            scope = scope or read_proc_scope_unit(pid)
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            deadline = time.monotonic() + 8.0
+            while time.monotonic() < deadline and owned_process_alive(meta):
+                time.sleep(0.25)
+
         run_as_user(["systemctl", "--user", "stop", BRAVE_UNIT], timeout=20.0)
+        if isinstance(scope, str) and scope.endswith(".scope"):
+            run_as_user(["systemctl", "--user", "stop", scope], timeout=15.0)
+
+        if owned_process_alive(meta) and isinstance(pid, int):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
         set_owned(False)
         return 200, {
             "ok": True,

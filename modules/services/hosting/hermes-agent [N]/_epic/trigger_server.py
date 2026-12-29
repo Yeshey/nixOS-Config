@@ -25,6 +25,7 @@ logger = logging.getLogger("epic-free-games-trigger")
 LISTEN_HOST = os.environ["EPIC_TRIGGER_LISTEN_HOST"]
 LISTEN_PORT = int(os.environ.get("EPIC_TRIGGER_LISTEN_PORT", "19224"))
 HERMES_HOME = Path(os.environ.get("HERMES_HOME", "/var/lib/hermes/.hermes"))
+AUTO_TRIGGER_MARKER = HERMES_HOME / "epic-free-games" / "auto-trigger.json"
 HERMES_BIN = os.environ.get("HERMES_BIN", "hermes")
 COOLDOWN_S = float(os.environ.get("EPIC_TRIGGER_COOLDOWN_S", "30"))
 
@@ -63,6 +64,11 @@ def find_epic_job_ids() -> list[str]:
 
 def _run_jobs(job_ids: list[str]) -> None:
     try:
+        AUTO_TRIGGER_MARKER.parent.mkdir(parents=True, exist_ok=True)
+        AUTO_TRIGGER_MARKER.write_text(
+            json.dumps({"pid": os.getpid(), "started_at": time.time(), "job_ids": job_ids}) + "\n",
+            encoding="utf-8",
+        )
         for job_id in job_ids:
             logger.info("Triggering Hermes cron job %s", job_id)
             res = subprocess.run(
@@ -84,6 +90,10 @@ def _run_jobs(job_ids: list[str]) -> None:
     except Exception as exc:
         logger.exception("Failed running epic cron jobs: %s", exc)
     finally:
+        try:
+            AUTO_TRIGGER_MARKER.unlink()
+        except FileNotFoundError:
+            pass
         RUN_LOCK.release()
 
 
