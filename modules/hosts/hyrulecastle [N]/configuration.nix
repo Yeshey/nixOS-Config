@@ -61,7 +61,7 @@
       enable = true;
       listenAddress = "100.95.244.52";
       allowedTailscaleClients = [ "100.97.153.5" ]; # skyloft
-      serverTriggerUrl = "http://100.97.153.5:19224/trigger";
+      serverTriggerHost = "100.97.153.5"; # skyloft
     };
 
     hardware.nvidia.prime.busIds = {

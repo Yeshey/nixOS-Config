@@ -59,7 +59,7 @@
 
       services.epic-free-games = {
         enable = true;
-        clientControlUrl = "http://100.95.244.52:19223"; # hyrulecastle
+        clientControlHost = "100.95.244.52"; # hyrulecastle
         triggerBindAddress = "100.97.153.5"; # skyloft
         allowedTailscaleClients = [ "100.95.244.52" ]; # hyrulecastle
       };

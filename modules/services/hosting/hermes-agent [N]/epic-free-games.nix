@@ -12,142 +12,263 @@
       hermesCfg = config.services.hermes-agent;
       hermesHome = "${hermesCfg.stateDir}/.hermes";
       tailscaleIface = config.services.tailscale.interfaceName;
-      controlUrl = lib.removeSuffix "/" cfg.clientControlUrl;
+      failCooldownSeconds = 7200;
 
-      gateScriptText = builtins.replaceStrings
-        [ "@HERMES_HOME@" "@CONTROL_URL@" ]
-        [ hermesHome controlUrl ]
-        (builtins.readFile ./_epic/gate.py);
+      gateScriptPath = pkgs.writeText "epic-free-games-gate.sh" ''
+        #!/usr/bin/env bash
+        set -euo pipefail
+        export PATH="${
+          lib.makeBinPath [
+            pkgs.coreutils
+            pkgs.curl
+            pkgs.jq
+            pkgs.netcat-openbsd
+            pkgs.sqlite
+          ]
+        }:$PATH"
 
-      gateScriptFile = pkgs.writeText "epic-free-games-gate.py" gateScriptText;
+        HERMES_HOME="''${HERMES_HOME:-${hermesHome}}"
+        STATE_DIR="$HERMES_HOME/epic-free-games"
+        CLIENT_HOST=${lib.escapeShellArg cfg.clientControlHost}
+        CLIENT_PORT=${toString cfg.clientControlPort}
+        FEED_URL="https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=US&allowCountries=US"
+        COOLDOWN_S=${toString failCooldownSeconds}
+
+        emit_err() {
+          jq -nc --arg err "$1" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{wakeAgent:false,reason:"gate_error",error:$err,checked_at:$ts}'
+          exit 0
+        }
+
+        feed="$(curl -fsS --max-time 20 -H 'Accept: application/json' "$FEED_URL" 2>/dev/null)" \
+          || emit_err "failed to fetch Epic freeGamesPromotions feed"
+
+        now_epoch="$(date -u +%s)"
+        now_iso="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+        parsed="$(jq -c --argjson now "$now_epoch" '
+          def ts: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
+          def clean: (. // "") | tostring | if . == "[]" or . == "null" or . == "None" then "" else . end;
+          [ .data.Catalog.searchStore.elements[]? as $el
+            | ($el.promotions // {})
+            | ((.promotionalOffers // []) + (.upcomingPromotionalOffers // []))[]?
+            | .promotionalOffers[]?
+            | select((.discountSetting.discountType // "PERCENTAGE") == "PERCENTAGE")
+            | select((.discountSetting.discountPercentage // -1) == 0)
+            | (.startDate | ts) as $s | (.endDate | ts) as $e
+            | select($e > $s)
+            | ($el.productSlug | clean) as $ps
+            | ($el.urlSlug | clean) as $us
+            | (if $ps != "" then $ps else $us end) as $slug
+            | (($e - $s) / 3600) as $hrs
+            | {
+                id: ($el.id // ""),
+                title: (($el.title // "Unknown Epic free game") | tostring),
+                store_url: (if $slug != "" then "https://store.epicgames.com/en-US/p/" + $slug else "https://store.epicgames.com/en-US/free-games" end),
+                start: (.startDate | sub("\\.[0-9]+Z$"; "Z")),
+                end: (.endDate | sub("\\.[0-9]+Z$"; "Z")),
+                duration_hours: (($hrs * 100 | round) / 100),
+                holiday: ($hrs <= 48 or (($el.title // "") + " " + $us | test("holiday|mystery|winter|festive|12\\s*days"; "i"))),
+                _s: $s, _e: $e
+              }
+          ] | unique_by([.id, .start, .end]) as $all
+          | ($all | map(select(._s <= $now and $now < ._e)) | sort_by(._s, .title)) as $active
+          | ($all | map(select(._s > $now)) | sort_by(._s, .title) | .[0:8]) as $upcoming
+          | {
+              window_id: (if ($active | length) > 0 then ($active | max_by(._s) | .start) else "" end),
+              window_end: (if ($active | length) > 0 then ($active | max_by(._e) | .end) else "" end),
+              holiday: (($active + $upcoming) | any(.holiday)),
+              offers: ($active | map(del(._s, ._e))),
+              upcoming_offers: ($upcoming | map(del(._s, ._e)))
+            }
+        ' <<< "$feed" 2>/dev/null)" || emit_err "failed to parse Epic feed JSON"
+
+        window_id="$(jq -r '.window_id' <<< "$parsed")"
+        if [ -z "$window_id" ]; then
+          jq -nc --arg ts "$now_iso" '{wakeAgent:false,reason:"no_active_free_offers",checked_at:$ts}'
+          exit 0
+        fi
+
+        # 1. Already claimed? Exit before touching hyrulecastle.
+        if [ -f "$STATE_DIR/last_claimed" ] && [ "$(tr -d '[:space:]' < "$STATE_DIR/last_claimed")" = "$window_id" ]; then
+          jq -nc --arg w "$window_id" --arg ts "$now_iso" \
+            '{wakeAgent:false,reason:"already_claimed",window_id:$w,checked_at:$ts}'
+          exit 0
+        fi
+
+        # 2. Detect explicit manual run (unscheduled execution with no auto-trigger marker).
+        manual_run=false
+        if [ "''${HERMES_EPIC_ALLOW_FAILED_RETRY:-}" = "1" ]; then
+          manual_run=true
+        elif [ ! -f "$STATE_DIR/auto-trigger.active" ] && [ -r "$HERMES_HOME/cron/executions.db" ] && [ -r "$HERMES_HOME/cron/jobs.json" ]; then
+          job_ids="$(jq -r '(.jobs // .) | map(select(((.script // "") | endswith("epic-free-games-gate.sh")) or ((.name // "") | ascii_downcase == "epic free games"))) | .[].id // empty' "$HERMES_HOME/cron/jobs.json" 2>/dev/null || true)"
+          for jid in $job_ids; do
+            [[ "$jid" =~ ^[A-Za-z0-9_-]+$ ]] || continue
+            hit="$(sqlite3 -readonly "$HERMES_HOME/cron/executions.db" \
+              "SELECT 1 FROM executions WHERE job_id = '$jid' AND status IN ('claimed','running') AND (scheduled_instant IS NULL OR length(scheduled_instant) = 0) LIMIT 1;" 2>/dev/null || true)"
+            if [ "$hit" = "1" ]; then
+              manual_run=true
+              break
+            fi
+          done
+        fi
+
+        # 3. Respect failure cooldown on automatic runs only; manual runs always retry.
+        if [ "$manual_run" = "false" ] && [ -f "$STATE_DIR/last_failed" ]; then
+          read -r fail_win fail_ts _ < "$STATE_DIR/last_failed" || true
+          if [ "''${fail_win:-}" = "$window_id" ] && [[ "''${fail_ts:-}" =~ ^[0-9]+$ ]] && (( now_epoch - fail_ts < COOLDOWN_S )); then
+            jq -nc --arg w "$window_id" --arg ts "$now_iso" --argjson rem "$(( COOLDOWN_S - (now_epoch - fail_ts) ))" \
+              '{wakeAgent:false,reason:"failed_cooldown",window_id:$w,retry_in_seconds:$rem,checked_at:$ts}'
+            exit 0
+          fi
+        fi
+
+        # 4. Probe hyrulecastle's Home Manager user socket (only listens while logged into GNOME).
+        status_json="$(printf 'status\n' | nc -w 5 -N "$CLIENT_HOST" "$CLIENT_PORT" 2>/dev/null || true)"
+        if ! jq -e '.ok == true' <<< "$status_json" >/dev/null 2>&1; then
+          jq -nc --arg w "$window_id" --arg ts "$now_iso" \
+            '{wakeAgent:false,reason:"host_offline",window_id:$w,checked_at:$ts}'
+          exit 0
+        fi
+
+        jq -nc \
+          --argjson parsed "$parsed" \
+          --argjson control "$status_json" \
+          --argjson manual "$manual_run" \
+          --arg ts "$now_iso" \
+          '{
+            wakeAgent: true,
+            event: "claim_epic_free_games",
+            generated_at: $ts,
+            manual_run: $manual,
+            window_id: $parsed.window_id,
+            window_end: $parsed.window_end,
+            holiday: $parsed.holiday,
+            offers: $parsed.offers,
+            upcoming_offers: $parsed.upcoming_offers,
+            control: $control
+          }'
+      '';
 
       hermesEpicBrave = pkgs.writeShellApplication {
         name = "hermes-epic-brave";
         runtimeInputs = [
+          pkgs.bash
           pkgs.coreutils
-          pkgs.curl
-          pkgs.python3
+          pkgs.jq
+          pkgs.netcat-openbsd
         ];
         text = ''
           set -euo pipefail
-          control_url=${lib.escapeShellArg controlUrl}
+          host=${lib.escapeShellArg cfg.clientControlHost}
+          port=${toString cfg.clientControlPort}
           hermes_home="''${HERMES_HOME:-${hermesHome}}"
+          state_dir="$hermes_home/epic-free-games"
           cmd="''${1:-}"
+
+          send_ctl() {
+            local verb="$1" timeout="$2" resp
+            resp="$(printf '%s\n' "$verb" | nc -w "$timeout" -N "$host" "$port")"
+            [ -n "$resp" ] || { echo "Empty response from $host:$port" >&2; return 1; }
+            printf '%s\n' "$resp"
+            jq -e '.ok == true' <<< "$resp" >/dev/null
+          }
+
           case "$cmd" in
-            status)
-              exec curl -fsS --max-time 10 "$control_url/status"
-              ;;
-            ensure)
-              exec curl -fsS --max-time 45 -X POST "$control_url/brave/ensure"
-              ;;
-            release)
-              exec curl -fsS --max-time 30 -X POST "$control_url/brave/release"
-              ;;
+            status)  send_ctl status 5 ;;
+            ensure)  send_ctl ensure 45 ;;
+            release) send_ctl release 30 ;;
             gate-test)
-              exec env HERMES_HOME="$hermes_home" HERMES_EPIC_GATE_DRY_RUN=1 \
-                python3 "$hermes_home/scripts/epic-free-games-gate.py"
-              ;;
-            reset)
-              target="''${2:---failed}"
-              exec python3 - "$hermes_home" "$target" <<'PY'
-          import fcntl, json, os, sys, tempfile
-          from datetime import datetime, timezone
-          from pathlib import Path
-
-          hermes_home = Path(sys.argv[1])
-          target = sys.argv[2]
-          state_dir = hermes_home / "epic-free-games"
-          state_file = state_dir / "state.json"
-          lock_file = state_dir / "state.lock"
-          now = datetime.now(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-          state_dir.mkdir(parents=True, exist_ok=True)
-          removed = []
-          with lock_file.open("a+", encoding="utf-8") as lfh:
-              fcntl.flock(lfh.fileno(), fcntl.LOCK_EX)
-              try:
-                  if state_file.exists():
-                      data = json.loads(state_file.read_text(encoding="utf-8"))
-                  else:
-                      data = {"version": 1, "windows": {}}
-                  windows = data.setdefault("windows", {})
-                  if target == "--failed":
-                      keys = [k for k, v in list(windows.items()) if isinstance(v, dict) and v.get("status") == "failed"]
-                  else:
-                      keys = [target] if target in windows else []
-                  for k in keys:
-                      windows.pop(k, None)
-                      removed.append(k)
-                  if removed:
-                      data["updated_at"] = now
-                      fd, tmp = tempfile.mkstemp(prefix="state.", suffix=".tmp", dir=str(state_dir))
-                      with os.fdopen(fd, "w", encoding="utf-8") as tfh:
-                          json.dump(data, tfh, indent=2, sort_keys=True)
-                          tfh.write("\n")
-                          tfh.flush()
-                          os.fsync(tfh.fileno())
-                      os.replace(tmp, state_file)
-              finally:
-                  fcntl.flock(lfh.fileno(), fcntl.LOCK_UN)
-          print(json.dumps({"ok": True, "removed": removed}))
-          PY
+              exec env HERMES_HOME="$hermes_home" bash "$hermes_home/scripts/epic-free-games-gate.sh"
               ;;
             record)
               window_id="''${2:-}"
               status_val="''${3:-}"
               shift 3 || true
               summary="$*"
-              if [ -z "$window_id" ] || [ -z "$status_val" ]; then
+              if [ -z "$window_id" ] || { [ "$status_val" != "claimed" ] && [ "$status_val" != "failed" ]; }; then
                 echo "Usage: hermes-epic-brave record <window_id> <claimed|failed> [summary]" >&2
                 exit 2
               fi
-              exec python3 - "$hermes_home" "$window_id" "$status_val" "$summary" <<'PY'
-          import fcntl, json, os, sys, tempfile
-          from datetime import datetime, timezone
-          from pathlib import Path
-
-          hermes_home = Path(sys.argv[1])
-          window_id, status_val, summary = sys.argv[2], sys.argv[3], sys.argv[4]
-          state_dir = hermes_home / "epic-free-games"
-          state_file = state_dir / "state.json"
-          lock_file = state_dir / "state.lock"
-          now = datetime.now(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-          state_dir.mkdir(parents=True, exist_ok=True)
-          with lock_file.open("a+", encoding="utf-8") as lfh:
-              fcntl.flock(lfh.fileno(), fcntl.LOCK_EX)
-              try:
-                  if state_file.exists():
-                      data = json.loads(state_file.read_text(encoding="utf-8"))
-                  else:
-                      data = {"version": 1, "windows": {}}
-                  windows = data.setdefault("windows", {})
-                  entry = windows.get(window_id)
-                  if not isinstance(entry, dict):
-                      entry = {"window_id": window_id}
-                  entry["status"] = status_val
-                  entry["finished_at"] = now
-                  if summary:
-                      entry["summary"] = summary
-                  windows[window_id] = entry
-                  data["updated_at"] = now
-                  fd, tmp = tempfile.mkstemp(prefix="state.", suffix=".tmp", dir=str(state_dir))
-                  with os.fdopen(fd, "w", encoding="utf-8") as tfh:
-                      json.dump(data, tfh, indent=2, sort_keys=True)
-                      tfh.write("\n")
-                      tfh.flush()
-                      os.fsync(tfh.fileno())
-                  os.replace(tmp, state_file)
-              finally:
-                  fcntl.flock(lfh.fileno(), fcntl.LOCK_UN)
-          print(json.dumps({"ok": True, "window_id": window_id, "status": status_val, "finished_at": now}))
-          PY
+              mkdir -p "$state_dir"
+              now_epoch="$(date -u +%s)"
+              now_iso="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+              if [ "$status_val" = "claimed" ]; then
+                printf '%s\n' "$window_id" > "$state_dir/last_claimed.tmp"
+                mv -f "$state_dir/last_claimed.tmp" "$state_dir/last_claimed"
+                rm -f "$state_dir/last_failed"
+              else
+                printf '%s %s %s\n' "$window_id" "$now_epoch" "$summary" > "$state_dir/last_failed.tmp"
+                mv -f "$state_dir/last_failed.tmp" "$state_dir/last_failed"
+              fi
+              jq -nc --arg w "$window_id" --arg s "$status_val" --arg sum "$summary" --arg ts "$now_iso" \
+                '{ok:true,window_id:$w,status:$s,summary:$sum,finished_at:$ts}'
+              ;;
+            reset)
+              mode="''${2:---failed}"
+              if [ "$mode" = "--all" ]; then
+                rm -f "$state_dir/last_claimed" "$state_dir/last_failed"
+              else
+                rm -f "$state_dir/last_failed"
+              fi
+              jq -nc --arg mode "$mode" '{ok:true,reset:$mode}'
               ;;
             *)
               echo "Usage: hermes-epic-brave <status|ensure|release|record|reset|gate-test>" >&2
               exit 2
               ;;
           esac
+        '';
+      };
+
+      triggerHandler = pkgs.writeShellApplication {
+        name = "epic-free-games-trigger-handler";
+        runtimeInputs = [
+          hermesCfg.package
+          hermesEpicBrave
+          pkgs.bash
+          pkgs.coreutils
+          pkgs.jq
+          pkgs.util-linux
+        ];
+        text = ''
+          set -euo pipefail
+          HERMES_HOME="''${HERMES_HOME:-${hermesHome}}"
+          STATE_DIR="$HERMES_HOME/epic-free-games"
+          JOBS_FILE="$HERMES_HOME/cron/jobs.json"
+          mkdir -p "$STATE_DIR"
+
+          # Acknowledge immediately and close the TCP socket before running Hermes.
+          read -r -t 2 _ || true
+          printf '{"ok":true}\n'
+          exec 0<&- 1>&-
+
+          exec 9>"$STATE_DIR/trigger.lock"
+          flock -n 9 || exit 0
+
+          now="$(date -u +%s)"
+          last="$(cat "$STATE_DIR/last_trigger" 2>/dev/null || echo 0)"
+          if [[ "$last" =~ ^[0-9]+$ ]] && (( now - last < 30 )); then
+            exit 0
+          fi
+          printf '%s\n' "$now" > "$STATE_DIR/last_trigger"
+
+          [ -r "$JOBS_FILE" ] || exit 0
+          mapfile -t job_ids < <(
+            jq -r '(.jobs // .)
+              | map(select((.enabled // true) != false and ((.state // "scheduled") | IN("paused","completed") | not)))
+              | map(select(((.script // "") | endswith("epic-free-games-gate.sh")) or ((.name // "") | ascii_downcase == "epic free games")))
+              | .[].id // empty' "$JOBS_FILE" 2>/dev/null || true
+          )
+          [ "''${#job_ids[@]}" -gt 0 ] || exit 0
+
+          touch "$STATE_DIR/auto-trigger.active"
+          trap 'rm -f "$STATE_DIR/auto-trigger.active"' EXIT
+
+          for jid in "''${job_ids[@]}"; do
+            echo "Triggering Hermes cron job $jid" >&2
+            hermes cron run "$jid" >&2 || true
+          done
         '';
       };
 
@@ -159,15 +280,15 @@
 
         # Epic Free Games (Personal Account)
 
-        Use this procedure when woken by the `epic-free-games-gate.py` cron gate (or asked to claim Epic free games for the user's main account).
+        Use this procedure when woken by `epic-free-games-gate.sh` (or asked to claim Epic free games for the user's main account).
 
         ## Hard Rules
 
         - **Single personal account only.** Never create extra profiles or touch alt accounts.
         - **Personal Brave only.** Always use the `personal_browser` MCP server (`browser_new_tab`, `browser_goto`, `browser_page_info`, `browser_click`, `browser_close_tab`, etc.). Never use `browser_exec` (which runs Hermes's separate integrated Chromium) for Epic Free Games.
-        - **Always release Brave on exit** (`hermes-epic-brave release`), whether claiming succeeded or failed. It automatically quits Brave *only* if this run launched it, and leaves Brave open if the user already had it running.
+        - **Always release Brave on exit** (`hermes-epic-brave release`), whether claiming succeeded or failed. It closes Brave *only* if this run launched it, and leaves Brave open if the user already had it running.
         - **Never disturb existing user tabs.** Open your own tab(s) with `browser_new_tab` and close only the tab(s) you opened with `browser_close_tab` before finishing.
-        - **Always report the outcome in your final response** (both on success and on failure)—never reply with `[SILENT]`, and do not manually call `hermes send --to telegram` (the cron job's Telegram delivery sends your final response automatically without duplicates).
+        - **Always report the outcome in your final response** (both on success and on failure)—never reply with `[SILENT]`, and do not manually call `hermes send --to telegram` (the cron job's delivery sends your final response automatically).
 
         ## Step-by-Step Procedure
 
@@ -176,45 +297,47 @@
            ```bash
            hermes-epic-brave ensure
            ```
-           If this fails (e.g. GNOME session inactive or Brave launch error), record failure and alert Telegram once, then stop.
+           If this fails, record failure and stop.
         3. **Claim each free game in `offers` using the `personal_browser` MCP server:**
-           - Open a new tab (`browser_new_tab` to `https://store.epicgames.com/en-US/free-games` or each offer's `store_url`).
+           - Open a new tab (`browser_new_tab` to each offer's `store_url` or `https://store.epicgames.com/en-US/free-games`).
            - Wait for the offer page to finish rendering before inspecting buttons (`In Library` vs `Get`).
            - **Important — Epic silent SSO bounce:** Clicking `Get` routinely bounces through `https://www.epicgames.com/id/login?...&purchaseIntentId=...` for 2–5 seconds (often with an empty body while redirecting) to refresh the store auth token before redirecting straight back to checkout. **Do NOT declare a login wall just because `location.href` briefly contains `/id/login` or `body` is empty.** Wait up to ~15 seconds (polling every 2–3 seconds) for redirects and the checkout modal/iframe to settle.
-           - Only treat it as a login wall if the page **remains** on `/id/login` after loading and renders an actual sign-in form (e.g. email/password inputs or Sign In provider buttons).
+           - Only treat it as a login wall if the page **remains** on `/id/login` after loading and renders an actual sign-in form (email/password inputs or Sign In buttons).
            - If an actual login screen, 2FA, CAPTCHA / human verification, age-gate error, or checkout failure blocks claiming: stop immediately—never ask for passwords in chat and do not loop endlessly.
            - For each offer in `offers`, verify whether it is already `In Library` or complete the `$0.00` Place Order checkout and confirm it is owned.
         4. **Clean up browser tabs & Brave:**
-           - Close only the tab(s) you opened during this run (`browser_close_tab`).
-           - Run:
-             ```bash
-             hermes-epic-brave release
-             ```
+           - Close only the tab(s) you opened (`browser_close_tab`).
+           - Run `hermes-epic-brave release`.
         5. **Record final window state & report:**
            - On success (all free offers claimed or already in library):
              ```bash
              hermes-epic-brave record "<window_id>" claimed "<short list of claimed/already-owned titles>"
              ```
-             Then finish with a concise 1–2 line summary of what was claimed / already in library (plus whether a holiday daily event is active).
+             Then finish with a concise 1–2 line summary of what was claimed / already in library.
            - On failure:
              ```bash
              hermes-epic-brave record "<window_id>" failed "<concise reason>"
              ```
-             Then finish with a concise 1–2 line failure summary naming the error and any user action needed (note that manually re-running the cron job will automatically retry a `failed` window; do not promise that tomorrow's scheduled run will claim an offer whose window expires at tomorrow's drop).
-        6. **Holiday / daily event check:**
-           - Check `holiday` and `upcoming_offers` from the gate output.
-           - The recurring `"Epic Free Games"` cron job at `5 16 * * *` UTC (plus `hyrulecastle`'s login/resume trigger) already handles both weekly Thursday 16:00 UTC drops and daily 16:00 UTC Holiday/Mystery Games drops automatically without double-claiming (each drop has its own `window_id`).
-           - Only if `upcoming_offers` shows an unusual drop time *not* at 16:00 UTC, use `cronjob_manage` to schedule a one-shot run ~5 minutes after that drop time (using `scripts/epic-free-games-gate.py`).
+             Then finish with a concise 1–2 line failure summary naming the error and any user action needed (manually re-running the cron job retries immediately; automatic retries wait 2 hours).
+        6. **Schedule note:**
+           - The recurring `"Epic Free Games"` cron job (`5 11,12,15,18 * * *` in `America/New_York`) plus `hyrulecastle`'s login/resume trigger automatically handles weekly Thursday drops, daily 11:00 ET Holiday/Mystery Game drops, DST changes, and launch-minute Epic 503 retries.
+           - Only if `upcoming_offers` shows an unusual drop time outside 11:00 ET, use `cronjob_manage` to schedule a one-shot run ~5 minutes after that drop time (using `scripts/epic-free-games-gate.sh`).
       '';
     in
     {
       options.services.epic-free-games = {
-        enable = lib.mkEnableOption "Epic Free Games server trigger, gate script, and Hermes skill/CLI";
+        enable = lib.mkEnableOption "Epic Free Games server trigger socket, bash gate script, and Hermes skill/CLI";
 
-        clientControlUrl = lib.mkOption {
+        clientControlHost = lib.mkOption {
           type = lib.types.str;
-          example = "http://100.95.244.52:19223";
-          description = "Tailscale URL of the client host's `epic-free-games-client` control API.";
+          example = "100.95.244.52";
+          description = "Tailscale IPv4 address of the client host running the Home Manager Brave control socket.";
+        };
+
+        clientControlPort = lib.mkOption {
+          type = lib.types.port;
+          default = 19223;
+          description = "TCP port of the client host's Brave control socket.";
         };
 
         triggerBindAddress = lib.mkOption {
@@ -226,14 +349,14 @@
         triggerPort = lib.mkOption {
           type = lib.types.port;
           default = 19224;
-          description = "TCP port for the client online/login trigger endpoint (`POST /trigger`).";
+          description = "TCP port for the client online/login systemd trigger socket.";
         };
 
         allowedTailscaleClients = lib.mkOption {
           type = lib.types.listOf lib.types.str;
           default = [ ];
           example = [ "100.95.244.52" ];
-          description = "Tailscale IPv4 addresses allowed to call the trigger endpoint.";
+          description = "Tailscale IPv4 addresses allowed to call the trigger socket.";
         };
       };
 
@@ -259,55 +382,49 @@
             };
           };
 
-          # Install gate.py as a regular file inside ~/.hermes/scripts/ (not a symlink
+          # Install gate script as a regular file inside ~/.hermes/scripts/ (not a symlink
           # into /nix/store) so Hermes cron's scripts-dir containment check accepts it.
           systemd.services.hermes-agent.preStart = lib.mkBefore ''
             install -d -m 0750 \
               ${lib.escapeShellArg "${hermesHome}/scripts"} \
               ${lib.escapeShellArg "${hermesHome}/epic-free-games"}
             install -m 0750 \
-              ${gateScriptFile} ${lib.escapeShellArg "${hermesHome}/scripts/epic-free-games-gate.py"}
+              ${gateScriptPath} ${lib.escapeShellArg "${hermesHome}/scripts/epic-free-games-gate.sh"}
+            rm -f ${lib.escapeShellArg "${hermesHome}/scripts/epic-free-games-gate.py"}
           '';
 
-          systemd.services.epic-free-games-trigger = {
-            description = "Epic Free Games online-signal receiver for Hermes Agent";
-            wantedBy = [ "multi-user.target" ];
+          systemd.sockets.epic-free-games-trigger = {
+            description = "Epic Free Games online-signal receiver socket for Hermes Agent";
+            wantedBy = [ "sockets.target" ];
+            listenStreams = [ "${cfg.triggerBindAddress}:${toString cfg.triggerPort}" ];
+            socketConfig = {
+              Accept = true;
+              FreeBind = true;
+            };
+          };
+
+          systemd.services."epic-free-games-trigger@" = {
+            description = "Epic Free Games online-signal handler for Hermes Agent";
             after = [
               "local-fs.target"
               "network.target"
               "hermes-agent.service"
             ];
-            wants = [ "hermes-agent.service" ];
-            path = [
-              hermesCfg.package
-              hermesEpicBrave
-              pkgs.bash
-              pkgs.coreutils
-              pkgs.curl
-              pkgs.jq
-              pkgs.python3
-            ];
             environment =
               {
                 HOME = hermesCfg.stateDir;
                 HERMES_HOME = hermesHome;
-                HERMES_BIN = "${hermesCfg.package}/bin/hermes";
-                EPIC_TRIGGER_LISTEN_HOST = cfg.triggerBindAddress;
-                EPIC_TRIGGER_LISTEN_PORT = toString cfg.triggerPort;
               }
               // config.services.hermes-agent.environment;
-            preStart = ''
-              install -d -m 0750 ${lib.escapeShellArg "${hermesHome}/scripts"} ${lib.escapeShellArg "${hermesHome}/epic-free-games"}
-              install -m 0750 ${gateScriptFile} ${lib.escapeShellArg "${hermesHome}/scripts/epic-free-games-gate.py"}
-            '';
             serviceConfig = {
               Type = "simple";
               User = hermesCfg.user;
               Group = hermesCfg.group;
               EnvironmentFile = hermesCfg.environmentFiles;
-              ExecStart = "${pkgs.python3}/bin/python3 ${./_epic/trigger_server.py}";
-              Restart = "always";
-              RestartSec = 3;
+              ExecStart = lib.getExe triggerHandler;
+              StandardInput = "socket";
+              StandardOutput = "socket";
+              StandardError = "journal";
               UMask = "0007";
               NoNewPrivileges = true;
               PrivateTmp = true;
