@@ -13,104 +13,53 @@
       egressCfg = config.services.browser-egress-proxy-client or { enable = false; };
 
       runtimeLibs = with pkgs; [
-        alsa-lib
-        at-spi2-atk
-        at-spi2-core
-        atk
-        cairo
-        cups
-        dbus
-        expat
-        fontconfig
-        freetype
-        gdk-pixbuf
-        glib
-        gtk3
-        libdrm
-        libgbm
-        libGL
-        libpulseaudio
-        libxkbcommon
-        mesa
-        nspr
-        nss
-        pango
-        systemdLibs
-        wayland
-        libx11
-        libxcb
-        libxcomposite
-        libxcursor
-        libxdamage
-        libxext
-        libxfixes
-        libxi
-        libxrandr
-        libxrender
-        libxscrnsaver
-        libxshmfence
-        libxtst
-      ];
-
-      stealthFonts = with pkgs; [
-        dejavu_fonts
-        freefont_ttf
-        ipafont
-        liberation_ttf
-        noto-fonts
-        noto-fonts-cjk-sans
-        noto-fonts-color-emoji
-        tlwg
-        unifont
-        wqy_zenhei
+        alsa-lib at-spi2-atk at-spi2-core atk cairo cups dbus expat fontconfig
+        freetype gdk-pixbuf glib gtk3 libdrm libgbm libGL libpulseaudio
+        libxkbcommon mesa nspr nss pango systemdLibs wayland
+        libx11 libxcb libxcomposite libxcursor libxdamage libxext libxfixes
+        libxi libxrandr libxrender libxscrnsaver libxshmfence libxtst
       ];
 
       fontsConf = pkgs.makeFontsConf {
-        fontDirectories = stealthFonts;
+        fontDirectories = with pkgs; [
+          dejavu_fonts freefont_ttf ipafont liberation_ttf noto-fonts
+          noto-fonts-cjk-sans noto-fonts-color-emoji tlwg unifont wqy_zenhei
+        ];
       };
 
       primaryLang =
         if ccfg.locale != null then builtins.head (lib.splitString "," ccfg.locale) else null;
 
-      # Failover probe order matching browser-egress-proxy-client (primary -> fallback -> direct)
-      # so --fingerprint-webrtc-ip matches the active exit IP at launch.
-      webrtcProbeScript = lib.optionalString (ccfg.egressProxy != null && egressCfg.enable or false) ''
-        if [ "$has_webrtc_ip" -eq 0 ]; then
-          exit_ip=""
-          ${lib.optionalString (egressCfg.primary.enable or false) ''
-            exit_ip="$(${pkgs.curl}/bin/curl -4 -fsS --max-time 2 --socks5-hostname 127.0.0.1:${toString egressCfg.primary.localSocksPort} https://api.ipify.org 2>/dev/null || true)"
-          ''}
-          ${lib.optionalString (egressCfg.fallback.enable or false) ''
-            if [ -z "$exit_ip" ]; then
-              exit_ip="$(${pkgs.curl}/bin/curl -4 -fsS --max-time 2 -x http://${egressCfg.fallback.host}:${toString egressCfg.fallback.port} https://api.ipify.org 2>/dev/null || true)"
-            fi
-          ''}
-          ${lib.optionalString (egressCfg.directFallback.enable or false) ''
-            if [ -z "$exit_ip" ]; then
-              exit_ip="$(${pkgs.curl}/bin/curl -4 -fsS --max-time 2 https://api.ipify.org 2>/dev/null || true)"
-            fi
-          ''}
-          if [[ "$exit_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            args+=("--fingerprint-webrtc-ip=$exit_ip")
-          fi
-        fi
-      '';
+      defaultFlags =
+        [
+          "--no-sandbox"
+          "--fingerprint-platform=windows"
+        ]
+        ++ lib.optional (ccfg.fingerprintSeed != null) "--fingerprint=${ccfg.fingerprintSeed}"
+        ++ lib.optional (ccfg.timezone != null) "--fingerprint-timezone=${ccfg.timezone}"
+        ++ lib.optionals (ccfg.locale != null) [
+          "--fingerprint-locale=${ccfg.locale}"
+          "--lang=${primaryLang}"
+        ];
+
+      # Failover curl proxy args matching browser-egress-proxy-client (primary -> fallback -> direct).
+      webrtcProbes = lib.optionals (ccfg.egressProxy != null && egressCfg.enable or false) (
+        lib.optional (egressCfg.primary.enable or false)
+          "--socks5-hostname 127.0.0.1:${toString egressCfg.primary.localSocksPort}"
+        ++ lib.optional (egressCfg.fallback.enable or false)
+          "-x http://${egressCfg.fallback.host}:${toString egressCfg.fallback.port}"
+        ++ lib.optional (egressCfg.directFallback.enable or false) ""
+      );
 
       cloakbrowserChrome = pkgs.writeShellScriptBin "cloakbrowser-chrome" ''
         set -euo pipefail
 
         BIN="${ccfg.dataDir}/current"
-        if [ ! -x "$BIN" ]; then
-          echo "cloakbrowser-chrome: binary not found at $BIN (run cloakbrowser-update.service)" >&2
-          exit 1
-        fi
+        [ -x "$BIN" ] || { echo "cloakbrowser-chrome: missing $BIN (run cloakbrowser-update.service)" >&2; exit 1; }
 
         ${lib.optionalString (ccfg.environmentFile != null) ''
           if [ -r ${lib.escapeShellArg ccfg.environmentFile} ]; then
-            set -a
-            # shellcheck disable=SC1090
-            . ${lib.escapeShellArg ccfg.environmentFile}
-            set +a
+            set -a; . ${lib.escapeShellArg ccfg.environmentFile}; set +a
           fi
         ''}
 
@@ -118,56 +67,34 @@
         export FONTCONFIG_FILE="${fontsConf}"
         export CHROME_WRAPPER="cloakbrowser-chrome"
 
-        has_fp=0
-        has_platform=0
-        has_no_sandbox=0
-        has_tz=0
-        has_locale=0
-        has_lang=0
-        has_webrtc_ip=0
-        is_version=0
-        args=()
+        [[ " $* " == *" --version "* ]] && exec "$BIN" "$@"
+
+        args=(${lib.escapeShellArgs defaultFlags})
+
+        ${lib.optionalString (webrtcProbes != [ ]) ''
+          for probe in ${lib.escapeShellArgs webrtcProbes}; do
+            # shellcheck disable=SC2086
+            exit_ip="$(${pkgs.curl}/bin/curl -4 -fsS --max-time 2 $probe https://api.ipify.org 2>/dev/null || true)"
+            if [[ "$exit_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              args+=("--fingerprint-webrtc-ip=$exit_ip")
+              break
+            fi
+          done
+        ''}
+
         for arg in "$@"; do
           case "$arg" in
             --enable-automation|--enable-unsafe-swiftshader) continue ;;
-            --version) is_version=1 ;;
-            --fingerprint=*|--fingerprint) has_fp=1 ;;
-            --fingerprint-platform=*) has_platform=1 ;;
-            --fingerprint-timezone=*) has_tz=1 ;;
-            --fingerprint-locale=*) has_locale=1 ;;
-            --fingerprint-webrtc-ip=*) has_webrtc_ip=1 ;;
-            --lang=*) has_lang=1 ;;
-            --no-sandbox) has_no_sandbox=1 ;;
+            *) args+=("$arg") ;;
           esac
-          args+=("$arg")
         done
-
-        if [ "$is_version" -eq 0 ]; then
-          [ "$has_no_sandbox" -eq 1 ] || args+=(--no-sandbox)
-          ${lib.optionalString (ccfg.fingerprintSeed != null) ''
-            [ "$has_fp" -eq 1 ] || args+=(--fingerprint=${lib.escapeShellArg ccfg.fingerprintSeed})
-          ''}
-          [ "$has_platform" -eq 1 ] || args+=(--fingerprint-platform=windows)
-          ${lib.optionalString (ccfg.timezone != null) ''
-            [ "$has_tz" -eq 1 ] || args+=(--fingerprint-timezone=${lib.escapeShellArg ccfg.timezone})
-          ''}
-          ${lib.optionalString (ccfg.locale != null) ''
-            [ "$has_locale" -eq 1 ] || args+=(--fingerprint-locale=${lib.escapeShellArg ccfg.locale})
-            [ "$has_lang" -eq 1 ] || args+=(--lang=${lib.escapeShellArg primaryLang})
-          ''}
-          ${webrtcProbeScript}
-        fi
 
         exec "$BIN" "''${args[@]}"
       '';
 
       updateScript = pkgs.writeShellApplication {
         name = "cloakbrowser-update";
-        runtimeInputs = [
-          pkgs.coreutils
-          pkgs.docker
-          pkgs.gnugrep
-        ];
+        runtimeInputs = [ pkgs.coreutils pkgs.docker pkgs.findutils pkgs.gnused ];
         text = ''
           set -euo pipefail
 
@@ -177,46 +104,34 @@
           mkdir -p "$CACHE_DIR"
 
           if ! docker pull "$IMAGE"; then
-            if [ -x "$CURRENT_LINK" ]; then
-              echo "cloakbrowser-update: docker pull failed, keeping existing binary at $CURRENT_LINK" >&2
-              exit 0
-            fi
+            [ -x "$CURRENT_LINK" ] && exit 0
             exit 1
           fi
 
-          prev_dir=""
-          if [ -L "$CURRENT_LINK" ]; then
-            prev_dir="$(dirname "$(readlink -f "$CURRENT_LINK" || true)")"
-          fi
-
           bin_in_container="$(
-            docker run --rm \
-              --entrypoint "" \
+            docker run --rm --entrypoint "" \
               ${lib.optionalString (ccfg.environmentFile != null) "--env-file ${lib.escapeShellArg ccfg.environmentFile}"} \
               -e CLOAKBROWSER_CACHE_DIR=/cache \
               -e CLOAKBROWSER_AUTO_UPDATE=true \
               -v "$CACHE_DIR:/cache" \
               "$IMAGE" \
               python -c 'from cloakbrowser.download import ensure_binary; print("BIN=" + str(ensure_binary()))' \
-            | grep '^BIN=' | tail -n 1 | cut -d= -f2-
+            | sed -n 's/^BIN=//p' | tail -n 1
           )"
 
-          rel="''${bin_in_container#/cache/}"
-          target="$CACHE_DIR/$rel"
+          target="$CACHE_DIR/''${bin_in_container#/cache/}"
           test -x "$target"
 
           chmod -R a+rX ${lib.escapeShellArg ccfg.dataDir}
           ln -sfn "$target" "$CURRENT_LINK"
 
-          # Keep the active build + 1 previous build; prune older unpacked Chromium dirs.
-          cur_dir="$(dirname "$target")"
-          for d in "$CACHE_DIR"/chromium-*; do
-            [ -d "$d" ] || continue
-            if [ "$d" != "$cur_dir" ] && [ "$d" != "$prev_dir" ]; then
-              rm -rf -- "$d"
-            fi
-          done
-
+          # Keep the 2 newest unpacked Chromium builds and prune older ones.
+          while IFS= read -r old_dir; do
+            [ -n "$old_dir" ] && rm -rf -- "$old_dir"
+          done < <(
+            find "$CACHE_DIR" -maxdepth 1 -mindepth 1 -type d -name 'chromium-*' -printf '%T@ %p\n' \
+              | sort -rn | tail -n +3 | cut -d' ' -f2-
+          )
           docker image prune -f >/dev/null 2>&1 || true
           echo "CloakBrowser ready: $target"
         '';
@@ -227,64 +142,55 @@
         image = lib.mkOption {
           type = lib.types.str;
           default = "cloakhq/cloakbrowser:latest";
-          description = "Docker image used by `cloakbrowser-update` to download and verify the latest CloakBrowser binary.";
+          description = "Docker image used to fetch and verify the latest CloakBrowser binary.";
         };
-
         environmentFile = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
-          description = "Env file containing `CLOAKBROWSER_LICENSE_KEY` (must be readable by the `hermes` user and root).";
+          description = "Env file containing `CLOAKBROWSER_LICENSE_KEY` (readable by `hermes` and root).";
         };
-
         dataDir = lib.mkOption {
           type = lib.types.str;
           default = "/var/lib/cloakbrowser";
-          description = "Host directory storing cached CloakBrowser binaries (`cache/`) and the `current` symlink.";
+          description = "Host directory for cached CloakBrowser binaries (`cache/`) and the `current` symlink.";
         };
-
         fingerprintSeed = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = "48291";
-          description = "Default fingerprint seed so Bot Screen's persistent profile keeps a consistent device identity.";
+          description = "Default fingerprint seed so Bot Screen keeps a consistent device identity.";
         };
-
         egressProxy = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
           description = "Proxy URL or inline `data:` PAC URL applied exclusively to CloakBrowser.";
         };
-
         timezone = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
           example = "Europe/Lisbon";
-          description = "IANA timezone passed via `--fingerprint-timezone` so CloakBrowser matches the proxy's region.";
+          description = "IANA timezone passed via `--fingerprint-timezone`.";
         };
-
         locale = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
           example = "en-US,pt-PT";
           description = "Locale or language list passed via `--fingerprint-locale` and `--lang`.";
         };
-
         autoUpdate = {
           enable = lib.mkOption {
             type = lib.types.bool;
             default = true;
-            description = "Enable a daily systemd timer to pull the latest CloakBrowser Docker image and Chromium binary.";
+            description = "Enable a systemd timer to auto-update the CloakBrowser image and binary.";
           };
-
           calendar = lib.mkOption {
             type = lib.types.str;
             default = "daily";
             description = "systemd OnCalendar schedule for CloakBrowser updates.";
           };
-
           randomizedDelaySec = lib.mkOption {
             type = lib.types.str;
             default = "1h";
-            description = "Randomized jitter added to the CloakBrowser update timer.";
+            description = "Randomized jitter for the CloakBrowser update timer.";
           };
         };
       };
@@ -302,11 +208,7 @@
           description = "Download/update CloakBrowser stealth Chromium binary via Docker";
           wantedBy = [ "multi-user.target" ];
           before = [ "hermes-agent.service" ];
-          after = [
-            "network-online.target"
-            "docker.service"
-            "sops-nix.service"
-          ];
+          after = [ "network-online.target" "docker.service" "sops-nix.service" ];
           wants = [ "network-online.target" ];
           requires = [ "docker.service" ];
           serviceConfig = {

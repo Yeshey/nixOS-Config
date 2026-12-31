@@ -37,7 +37,7 @@
       '';
 
       botScreenFocusHint = ''
-        When browsing with `browser_exec`, call `activate_tab(current_tab())` (or `switch_tab(tab, activate=True)`) after opening or switching to a working tab so Bot Screen displays your active page instead of `about:blank`.
+        Browser visibility (Bot Screen): `browser_exec` starts in a background tab by default, leaving `about:blank` visible on Bot Screen. Whenever you open the browser, navigate (`goto_url` / `new_tab`), or switch tabs with `browser_exec`, ALWAYS bring your working tab to the foreground in the same call with `activate_tab(current_tab())` (or `switch_tab(tab, activate=True)`) so the user can see the active page live on Bot Screen instead of `about:blank`.
       '';
 
       gmailTrashHint = ''
