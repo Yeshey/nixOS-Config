@@ -591,13 +591,14 @@
                 cur_cfg = existing.get("config") or {}
                 cfg_matches = (
                     existing.get("strategy") == "priority"
+                    and existing.get("context_cache_protection") is True
                     and all(cur_cfg.get(k) == v for k, v in desired_cfg.items())
                 )
                 if cur_models == models and cfg_matches:
-                    print(f"[NOOP] '{name}' already matches ({len(models)} models, priority, {target_timeout_ms}/{combo_timeout_ms}ms).")
+                    print(f"[NOOP] '{name}' already matches ({len(models)} models, priority, cache-pin, {target_timeout_ms}/{combo_timeout_ms}ms).")
                     return
                 if dry_run:
-                    print(f"[DRY-RUN] Would update '{name}' -> {len(models)} models (priority, {target_timeout_ms}/{combo_timeout_ms}ms).")
+                    print(f"[DRY-RUN] Would update '{name}' -> {len(models)} models (priority, cache-pin, {target_timeout_ms}/{combo_timeout_ms}ms).")
                     return
                 http_json(
                     f"{BASE_URL}/api/combos/{existing['id']}",
@@ -606,6 +607,7 @@
                     payload={
                         "displayName": display_name,
                         "strategy": "priority",
+                        "context_cache_protection": True,
                         "models": models,
                         "description": desc,
                         "config": desired_cfg,
@@ -614,7 +616,7 @@
                 print(f"[UPDATED] '{name}' ({existing['id']}) -> {len(models)} models.")
             else:
                 if dry_run:
-                    print(f"[DRY-RUN] Would create '{name}' -> {len(models)} models (priority, {target_timeout_ms}/{combo_timeout_ms}ms).")
+                    print(f"[DRY-RUN] Would create '{name}' -> {len(models)} models (priority, cache-pin, {target_timeout_ms}/{combo_timeout_ms}ms).")
                     return
                 http_json(
                     f"{BASE_URL}/api/combos",
@@ -624,6 +626,7 @@
                         "name": name,
                         "displayName": display_name,
                         "strategy": "priority",
+                        "context_cache_protection": True,
                         "models": models,
                         "description": desc,
                         "config": desired_cfg,
