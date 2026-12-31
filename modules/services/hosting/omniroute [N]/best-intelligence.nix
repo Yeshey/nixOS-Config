@@ -807,7 +807,8 @@
 
             # 6. Rank best-chat (fast & reliable first, diversified across providers)
             def is_chat_reliable(x, max_ttft):
-                # Gemini's native API strips free-form `type: object` fields in Hermes's `tool_call` meta-tool
+                # Keep Gemini out of primary tiers (Hermes tool-schema quirk & quota preservation);
+                # lower-tier Gemini models are appended strictly as a last resort below.
                 if x["prov"] == "gemini":
                     return False
                 if not x.get("probe_ok") or x["ttft_ms"] > max_ttft or x["trust"] < 0.60:
@@ -816,32 +817,62 @@
                     return False
                 return True
 
+            def compute_chat_rank(x):
+                speed = 1.0 / (1.0 + x["ttft_ms"] / 2500.0)
+                tiny_pen = 0.10 if any(t in x["ms"].lower() for t in ("nano", "-1.7b", "-3b", "-4b", "-7b")) else 0.0
+                return 0.55 * x["chat"] + 0.20 * speed + 0.25 * x["trust"] - tiny_pen
+
             chat_eligible = [x for x in healthy if is_chat_reliable(x, CHAT_MAX_TTFT_MS)]
             if len(chat_eligible) < MIN_MODELS:
                 chat_eligible = [x for x in healthy if is_chat_reliable(x, 10000)]
             for x in chat_eligible:
-                speed = 1.0 / (1.0 + x["ttft_ms"] / 2500.0)
-                tiny_pen = 0.10 if any(t in x["ms"].lower() for t in ("nano", "-1.7b", "-3b", "-4b", "-7b")) else 0.0
-                x["chat_rank"] = 0.55 * x["chat"] + 0.20 * speed + 0.25 * x["trust"] - tiny_pen
+                x["chat_rank"] = compute_chat_rank(x)
 
-            # Tier 1: LMArena-ranked smart fast models first; Tier 2: unranked fast fallbacks as safety net
+            # Tier 1: LMArena-ranked smart fast non-Gemini models; Tier 2: unranked fast fallbacks
             chat_t1 = sorted([x for x in chat_eligible if x.get("ranked")], key=lambda x: (-x["chat_rank"], x["ttft_ms"], x["ms"]))
             chat_t2 = sorted([x for x in chat_eligible if not x.get("ranked")], key=lambda x: (-x["chat_rank"], x["ttft_ms"], x["ms"]))
             chat_selected = select_interleaved(chat_t1, max_models=10, max_per_provider=2)
             t1_ids = {x["ms"] for x in chat_selected}
             chat_selected += select_interleaved(
                 [x for x in chat_t2 if x["ms"] not in t1_ids],
-                max_models=max(0, 15 - len(chat_selected)),
+                max_models=max(0, 12 - len(chat_selected)),
                 max_per_provider=2,
             )
+
+            # Tier 3 (last resort): Gemini models after all other providers fail,
+            # skipping the top 2 ranked healthy Gemini models (start from the 3rd-best down).
+            # Unranked Gemini models are only allowed if explicitly lower-tier (flash-lite / gemma)
+            # so unranked flagship aliases (e.g. gemini-4-helium, gemini-pro-latest) never slip in.
+            gemini_ranked = sorted(
+                [x for x in healthy if x["prov"] == "gemini" and x.get("ranked")],
+                key=lambda x: (-x["intel"], -x["chat"], x["ttft_ms"], x["ms"]),
+            )
+            gemini_unranked_lite = sorted(
+                [
+                    x for x in healthy
+                    if x["prov"] == "gemini"
+                    and not x.get("ranked")
+                    and any(t in x["ms"].lower() for t in ("flash-lite", "gemma"))
+                ],
+                key=lambda x: (x["ttft_ms"], x["ms"]),
+            )
+            gemini_fallback = [
+                x for x in (gemini_ranked[2:] + gemini_unranked_lite)
+                if x.get("probe_ok") and x["ttft_ms"] <= 10000
+            ]
+            for x in gemini_fallback:
+                x["chat_rank"] = compute_chat_rank(x)
+                x["last_resort"] = True
+            chat_selected += gemini_fallback
 
             print(f"\n=== best-intelligence (snapshot {latest_date}, {len(intel_selected)} healthy/{len(pool)} checked) ===")
             for idx, x in enumerate(intel_selected, 1):
                 print(f"  {idx:2d}. rank={x['intel_rank']:.3f} (intel={x['intel']:.3f}, trust={x['trust']:.0%})  ttft={x['ttft_ms']:5.0f}ms  {x['ms']:44s}  [{','.join(x['sources'])}]")
 
-            print(f"\n=== best-chat (TTFT <= {CHAT_MAX_TTFT_MS}ms, {len(chat_selected)} healthy, provider-interleaved) ===")
+            print(f"\n=== best-chat (TTFT <= {CHAT_MAX_TTFT_MS}ms, {len(chat_selected)} healthy, provider-interleaved + Gemini last-resort) ===")
             for idx, x in enumerate(chat_selected, 1):
-                print(f"  {idx:2d}. score={x['chat_rank']:.3f} (chat={x['chat']:.3f}, trust={x['trust']:.0%})  ttft={x['ttft_ms']:5.0f}ms  {x['ms']}")
+                tag = "  [last-resort]" if x.get("last_resort") else ""
+                print(f"  {idx:2d}. score={x['chat_rank']:.3f} (chat={x['chat']:.3f}, trust={x['trust']:.0%})  ttft={x['ttft_ms']:5.0f}ms  {x['ms']}{tag}")
 
             # 7. Push combos + intelligence overrides
             combos_resp = http_json(f"{BASE_URL}/api/combos", headers=cli_headers)
@@ -871,9 +902,9 @@
                     name="best-chat",
                     display_name="Best Chat",
                     models=[x["ms"] for x in chat_selected],
-                    desc=f"Auto-synced fast & reliable multi-provider chat models (TTFT <= {CHAT_MAX_TTFT_MS // 1000}s, LMArena {latest_date}, {len(chat_selected)} models).",
+                    desc=f"Auto-synced fast & reliable multi-provider chat models with lower-tier Gemini last-resort fallback (TTFT <= {CHAT_MAX_TTFT_MS // 1000}s, LMArena {latest_date}, {len(chat_selected)} models).",
                     target_timeout_ms=8000,
-                    combo_timeout_ms=25000,
+                    combo_timeout_ms=35000,
                     dry_run=args.dry_run,
                 )
             else:
