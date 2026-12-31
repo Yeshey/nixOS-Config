@@ -15,7 +15,7 @@
       ls = inputs.self.lib.llamaSwap;
       polyCacheDir = inputs.self.lib.polystrata.cacheDir;
       modelId = "polystrata/qwen4-35b-a3b-unbound-iq2";
-      aliases = [ "qwen4-35b-a3b-unbound" ];
+      aliases = [ ];
       slug = "qwen4-35b-a3b-unbound-v2.0-iq2_m";
       stateDir = "${polyCacheDir}/${slug}";
       # nokeepai Qwen4-35B-A3B-Unbound v2.0 IQ2_M (2-shard imatrix GGUF, calibrated on 2,528 tensors):
@@ -45,23 +45,22 @@
             modelPath
             "--serve"
             "--max-context"
-            "262144"
+            "131072"
             # Read shard 2's 11.52 GB PLE n-gram table via O_DIRECT + ~100 MB row cache (upstream #464),
             # avoiding Linux/btrfs mmap readahead thrashing and keeping page cache free for cold experts.
             "--ple-direct"
-            # BasinKV sparse KV offload + lookahead prefetch with a full-256K paged CoW cold pool:
-            # keeps a fixed 2,048-tok FP16 hot slab + SphereIndex INT4 (~93 MiB VRAM) and an explicit
-            # 1,452 MiB WHT-INT4 CoW cold pool (11 full-attn layers [10 trunk + 1 MTP] x 16,384 blocks
-            # x 8,448 B = 180,224 blocks = exact 262,144-token capacity). Do NOT use --basinkv-paged
-            # (--basinkv-pool-mib auto), which clamps the pool to 512 MiB (63,550 blocks, ~92K max)
-            # and throws BasinKvPoolExhausted on long prompts. Must not be combined with --kv or --kv-resident.
+            # Note: PolyStrata enforces SM80+ at runtime for --kv nvfp4 (engine.cpp:6172 rejects Turing sm_75).
+            # Use paged BasinKV with quest/int8 and a 4,096-tok resident hot slab for full 128K
+            # coverage inside a 1,452 MiB CoW host pool (11 full-attn layers x 8,192 blocks x 16,896 B).
             "--basinkv"
             "--basinkv-pool-mib"
             "1452"
             "--basinkv-index"
-            "sphere"
+            "quest"
             "--basinkv-kv-quant"
-            "wht_int4"
+            "int8"
+            "--basinkv-resident"
+            "4096"
             "--vram-pool"
             "--vram-reserve-mib"
             "384"
@@ -88,7 +87,7 @@
             # the 1,452 MiB paged BasinKV pool, with LRU prefix eviction when a single session grows
             # toward 256K, plus disk-backed conversation parking):
             "--prompt-cache"
-            "6"
+            "4"
             "--checkpoint-dtype"
             "bf16"
             "--radix-prefix"
@@ -113,24 +112,23 @@
             "--threads"
             (toString polyCfg.threads)
           ];
-          # Disable PolyStrata rule #3354's silent greedy (T=0) override on MTP models when a
-          # client omits sampling parameters. With --leviathan, omitted-sampling requests run
-          # lossless stochastic MTP with mild anti-repetition penalties (verified supported inside
-          # verify_leviathan without disabling MTP drafting): temperature 0.85 + min_p 0.05 +
-          # presence_penalty 0.4 over the last 256 tokens breaks thinking hesitation loops without
-          # corrupting code/JSON syntax, while explicit client temperature=0 stays pure greedy MTP.
+          # Per PolyStrata docs/OLDER_GPUS.md for Turing (sm_75): run BF16 projections on FP16 tensor cores.
+          env = {
+            STRATA_BF16_TC = "1";
+          };
+          # Verified anti-loop sampling paired with stochastic top-16 Leviathan MTP (T=1.0).
           sampling = {
-            temperature = 0.85;
+            temperature = 1.0;
             top_p = 0.95;
             top_k = 20;
-            min_p = 0.05;
-            presence_penalty = 0.4;
+            min_p = 0.0;
+            presence_penalty = 0.5;
+            repetition_penalty = 1.0;
             penalty_last_n = 256;
           };
-          # Strip thinking blocks from turns prior to the latest user message (keeps full
-          # reasoning + KV prefix reuse across tool calls within the active user turn, while
-          # stopping old "Let me..." chains from self-conditioning later turns).
-          preserve_thinking = false;
+          # Keep thinking across turns (paired with Pi defaultThinkingLevel = "high" per vllm#72149
+          # to prevent empty <think></think> thinking collapse).
+          preserve_thinking = true;
           # Use "wrap" (not "stop"): activates PolyStrata's reasoning_hesitation_score() every 128
           # tokens to catch short-line "Let me..." hesitation loops and cleanly close </think> so
           # the model emits its tool call/answer instead of getting stream-aborted.
@@ -213,7 +211,7 @@
 
       services.llama-swap.settings.models.${modelId} = {
         name = "PolyStrata · Qwen4 35B-A3B Unbound v2.0 (IQ2_M)";
-        description = "35B-A3B MoE · Unbound v2.0 uncensored + 1207 MTP (--leviathan) · 14.00 GB + 11.52 GB PLE · 256K BasinKV (sphere/wht_int4) · CPU elastic vision";
+        description = "35B-A3B MoE · Unbound v2.0 uncensored + 1207 MTP (--leviathan) · 14.00 GB + 11.52 GB PLE · 128K BasinKV (quest/int8, 4K hot) · CPU elastic vision";
         inherit aliases;
         useModelName = modelId;
         proxy = "http://127.0.0.1:\${PORT}";
@@ -225,7 +223,7 @@
           variant = "unbound-v2.0";
           mtp = true;
           basinkv = true;
-          context = 262144;
+          context = 131072;
           vision = true;
         };
       }

@@ -1530,11 +1530,11 @@
     "polystrata": {
       "flake": false,
       "locked": {
-        "lastModified": 1798283162,
-        "narHash": "sha256-JL+hWe+R1Sv9gw3clCFh3e+cWP1YcLymqzdHHi6Xedw=",
+        "lastModified": 1798738691,
+        "narHash": "sha256-00MWw1fbzLYZVptYnpUOTDBiONTGlw4tYTRPJEifYEY=",
         "owner": "simplexai-labs",
         "repo": "PolyStrata",
-        "rev": "9010d7cbcd9cfb8c0417710b6afcc87735b488a8",
+        "rev": "3296fc4322ab32fc299314dabdb6784c8050af11",
         "type": "github"
       },
       "original": {

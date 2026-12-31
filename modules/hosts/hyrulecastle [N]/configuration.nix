@@ -29,7 +29,8 @@
       polystrata-inkling-2-mini-unbound-iq3 # Unbound v3.1 GSQ-RCO IQ3_S (128K, uncensored + Prime anti-loop)
       polystrata-caveling-2-mini-abliterated-iq3 # Caveling Abliterated GSQ-RCO IQ3_S (128K, reasoning-trimmed + uncensored)
       # polystrata-qwen-4-iq2 # Unsloth UD-IQ2_XS (128K, --ple-direct + --ram-experts-mib 0): Cold pp2822 ~250 tok/s, Decode ~20-22 tok/s (short warm up to 36.6 tok/s)
-      polystrata-qwen-4-unbound-iq2 # nokeepai Unbound v2.0 IQ2_M (256K, --basinkv-pool-mib 1452 sphere/wht_int4, --leviathan + sampling 0.85/0.95/20/min_p 0.05/pp 0.4, wrap loop recovery, --tail-skip 0, --ple-direct + --ram-experts-mib 5632 --pool-uncached)
+      polystrata-qwen-4-unbound-iq3 # nokeepai Unbound v2.0 IQ3_XXS + Layer-39 H9/H12 anti-loop patch (128K, --basinkv-pool-mib 1452 quest/int8 4K hot, --leviathan T=1.0/0.95/20/pp 0.5, preserve_thinking=true, STRATA_BF16_TC=1, --ple-direct + --ram-experts-mib 5632 --pool-uncached)
+      # polystrata-qwen-4-unbound-iq2 # Speed fallback: nokeepai Unbound v2.0 IQ2_M (128K, --basinkv-pool-mib 1452 quest/int8 4K hot)
       # rustingstrata-inkling-2-mini-q2 # GSQ-RCO Q2_K_XL (32K): Cold pp2810 177.9 tok/s, Decode 25.0-29.5 tok/s
       # rustingstrata-inkling-2-mini-iq2 # UD-IQ2_XXS (32K): Warm pp2048 228.3 tok/s, Decode 30.1-34.2 tok/s
       # rustingstrata-inkling-2-mini-iq3 # GSQ-RCO IQ3_S (32K): Cold pp2810 133.4 tok/s, Decode 18.5-20.0 tok/s

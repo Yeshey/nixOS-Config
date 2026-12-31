@@ -27,7 +27,7 @@
       llamaSwapPort = 9090;
 
       defaultProvider = "hc-llama-swap";
-      defaultModel = "polystrata/qwen4-35b-a3b-unbound-iq2";
+      defaultModel = "polystrata/qwen4-35b-a3b-unbound-iq3";
 
       piBase = pkgs.unstable.pi-coding-agent;
 
@@ -146,9 +146,9 @@
 
         settings = {
           inherit defaultProvider defaultModel;
-          # Default to "low" reasoning effort for routine agentic turns (avoids long
-          # hesitation loops on Qwen4; raise to "high" manually for hard planning/debugging).
-          defaultThinkingLevel = "low";
+          # Keep "high" reasoning paired with preserve_thinking = true on Qwen4 (vllm#72149)
+          # to prevent empty <think></think> thinking collapse across multi-turn sessions.
+          defaultThinkingLevel = "high";
           theme = "dark";
 
           packages = [
@@ -157,20 +157,20 @@
             "npm:pi-smart-compact"
             "npm:pi-context-tools"
             "npm:pi-loop-police"
+            "npm:pi-canary"
             # "npm:pi-goal-x"
           ];
 
           compaction = {
             enabled = true;
-            reserveTokens = 16384;
-            keepRecentTokens = 8000;
+            reserveTokens = 32768;
+            keepRecentTokens = 16000;
           };
 
-          # Align pi-smart-compact's idle auto-trigger with Pi's compaction point
-          # (~114K on 128K models, ~228K on 256K BasinKV Qwen4 Unbound),
+          # Target ~98K compaction on 128K context (131072 - 32768 = 98304; smartCompact idle at 75% ≈ 98K),
           # and lazy-load its own tool schemas to keep the fixed baseline smaller.
           smartCompact = {
-            minContextPercent = 87;
+            minContextPercent = 75;
             toolLoading = "lazy";
           };
 
@@ -182,16 +182,10 @@
 
         models =
           let
-            # Match hyrulecastle PolyStrata --max-context 131072 (elastic VMM KV grows on demand).
-            # Compacts at ~115K (131072 - 16384 reserveTokens; smartCompact idle at 87% ≈ 114K).
-            polystrataInklingLimits = {
+            # Match hyrulecastle PolyStrata --max-context 131072.
+            # Compacts at ~98K (131072 - 32768 reserveTokens; smartCompact idle at 75% ≈ 98K).
+            polystrata128kLimits = {
               contextWindow = 131072;
-              maxTokens = 16384;
-            };
-            # Match hyrulecastle PolyStrata Qwen4 Unbound --max-context 262144 (--basinkv sphere/wht_int4).
-            # Compacts at ~246K (262144 - 16384 reserveTokens; smartCompact idle at 87% ≈ 228K).
-            polystrata256kLimits = {
-              contextWindow = 262144;
               maxTokens = 16384;
             };
             # Match RustingStrata (--ctx 32768) and llama.cpp (-c 32768) Inkling 2 Mini servers.
@@ -268,23 +262,24 @@
                 apiKey = "not-needed";
                 discoverModels = true;
                 modelOverrides = {
-                  "polystrata/inkling-2-mini-q2" = polystrataInklingLimits;
-                  "polystrata/inkling-2-mini-iq3" = polystrataInklingLimits;
-                  "polystrata/inkling-2-mini-unbound-iq3" = polystrataInklingLimits;
-                  "polystrata/caveling-2-mini-abliterated-iq3" = polystrataInklingLimits;
-                  "polystrata/qwen4-35b-a3b-iq2" = polystrataInklingLimits;
-                  "polystrata/qwen4-35b-a3b-unbound-iq2" = polystrata256kLimits;
+                  "polystrata/inkling-2-mini-q2" = polystrata128kLimits;
+                  "polystrata/inkling-2-mini-iq3" = polystrata128kLimits;
+                  "polystrata/inkling-2-mini-unbound-iq3" = polystrata128kLimits;
+                  "polystrata/caveling-2-mini-abliterated-iq3" = polystrata128kLimits;
+                  "polystrata/qwen4-35b-a3b-iq2" = polystrata128kLimits;
+                  "polystrata/qwen4-35b-a3b-unbound-iq3" = polystrata128kLimits;
+                  "polystrata/qwen4-35b-a3b-unbound-iq2" = polystrata128kLimits;
                   "rustingstrata/inkling-2-mini-iq3" = inkling32kLimits;
                   "rustingstrata/inkling-2-mini-iq2" = inkling32kLimits;
                   "rustingstrata/inkling-2-mini-q2" = inkling32kLimits;
                   "llama-cpp/inkling-2-mini-iq3" = inkling32kLimits;
                   "llama-cpp/inkling-2-mini-q2" = inkling32kLimits;
-                  "inkling-2-mini" = polystrataInklingLimits;
-                  "inkling-2-mini-hq" = polystrataInklingLimits;
-                  "inkling-2-mini-unbound" = polystrataInklingLimits;
-                  "caveling-2-mini-abliterated" = polystrataInklingLimits;
-                  "qwen4-35b-a3b" = polystrataInklingLimits;
-                  "qwen4-35b-a3b-unbound" = polystrata256kLimits;
+                  "inkling-2-mini" = polystrata128kLimits;
+                  "inkling-2-mini-hq" = polystrata128kLimits;
+                  "inkling-2-mini-unbound" = polystrata128kLimits;
+                  "caveling-2-mini-abliterated" = polystrata128kLimits;
+                  "qwen4-35b-a3b" = polystrata128kLimits;
+                  "qwen4-35b-a3b-unbound" = polystrata128kLimits;
                   "rustingstrata/qwen3.6-35b-a3b-q2" = hcQwenLimits;
                   "rustingstrata/qwen3.6-35b-a3b-iq2" = hcQwenLimits;
                   "qwen3-6-35b-a3b" = hcQwenLimits;
@@ -302,6 +297,12 @@
 
           When interacting with local services, prefer Tailscale
           hostnames (`*.tailb6874b.ts.net`) over `localhost`.
+
+          ## File Inspection & Loop Hygiene
+
+          - Always use the native `read` tool (never `bash` `sed`, `cat`, `head`,
+            or `tail`) to inspect files so `pi-loop-police`'s `FILE_SCAN_LIMIT`
+            and `REREAD_WINDOW` guards can track your reads.
 
           ## Context Management
 
