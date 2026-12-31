@@ -15,6 +15,7 @@
       imports = with inputs.self.modules.nixOnDroid; [
         sshd-droid
         proot-fix
+        browser-egress-proxy
         # root-droid
       ];
 

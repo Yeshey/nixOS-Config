@@ -122,6 +122,17 @@
           description = "Additional trusted proxy addresses for the Hermes dashboard (127.0.0.1 is always included).";
         };
 
+        browserEgressProxy = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          example = "http://127.0.0.1:8888";
+          description = ''
+            URL of a forwarding HTTP proxy (e.g. `services.browser-egress-proxy-client.proxyUrl`)
+            that the integrated Bot Screen Chromium sends all its traffic through, so the browser
+            egresses through the configured proxy chain instead of this host's cloud link.
+          '';
+        };
+
         environmentHints = lib.mkOption {
           type = lib.types.listOf lib.types.str;
           default = [ ];
@@ -317,7 +328,14 @@
               user_data_dir = "bot-desktop/browser-profile";
               # Opt out of Blink's AutomationControlled feature so navigator.webdriver is
               # false; reduces obvious bot fingerprints on sites with Cloudflare Turnstile.
-              chromium_args = [ "--disable-blink-features=AutomationControlled" ];
+              chromium_args =
+                [ "--disable-blink-features=AutomationControlled" ]
+                ++ lib.optional (cfg.browserEgressProxy != null) (
+                  if lib.hasPrefix "data:" cfg.browserEgressProxy then
+                    "--proxy-pac-url=${cfg.browserEgressProxy}"
+                  else
+                    "--proxy-server=${cfg.browserEgressProxy}"
+                );
             };
 
             approvals.mode = "off";

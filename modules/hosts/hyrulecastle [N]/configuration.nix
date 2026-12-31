@@ -39,6 +39,7 @@
 
       # hosting
       t3code
+      browser-egress-proxy
       hermes-personal-browser-client
       epic-free-games-client
       # speedtest-tracker
@@ -48,6 +49,10 @@
     ];
 
     services.t3code.desktopClientMode = true;
+
+    # Serve the fallback HTTP forwarding proxy on Tailscale for skyloft's Bot Screen
+    # Chromium when the primary phone proxy (oneplus-13) is unreachable.
+    services.browser-egress-proxy.enable = true;
 
     # Expose Brave's loopback CDP endpoint on the Tailscale IP for skyloft's Hermes browser tools.
     services.hermes-personal-browser-client = {

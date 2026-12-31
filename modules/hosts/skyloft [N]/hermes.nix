@@ -5,6 +5,7 @@
     {
       imports = [
         inputs.self.modules.nixos.hermes-agent
+        inputs.self.modules.nixos.browser-egress-proxy-client
         inputs.self.modules.nixos.epic-free-games
       ];
 
@@ -45,12 +46,17 @@
         '';
       };
 
+      # Failover browser egress for Bot Screen Chromium:
+      # primary oneplus-13 (SSH SOCKS5) -> fallback hyrulecastle (tinyproxy) -> direct.
+      services.browser-egress-proxy-client.enable = true;
+
       # Served externally via Tailscale Serve (:8444 -> 127.0.0.1:9120).
       services.hermes-agent-setup = {
         environmentFile = config.sops.templates."hermes.env".path;
         publicUrl = "https://skyloft.tailb6874b.ts.net:8444";
         telegramAllowedUsers = [ "1173067555" ];
         enableBotScreen = true;
+        browserEgressProxy = config.services.browser-egress-proxy-client.proxyPacUrl;
         personalBrowser = {
           enable = true;
           remoteHost = "100.95.244.52"; # hyrulecastle
