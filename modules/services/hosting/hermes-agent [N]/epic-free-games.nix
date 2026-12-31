@@ -12,7 +12,7 @@
       hermesCfg = config.services.hermes-agent;
       hermesHome = "${hermesCfg.stateDir}/.hermes";
       tailscaleIface = config.services.tailscale.interfaceName;
-      failCooldownSeconds = 7200;
+      failCooldownSeconds = 3600;
 
       gateScriptPath = pkgs.writeText "epic-free-games-gate.sh" ''
         #!/usr/bin/env bash
@@ -196,10 +196,11 @@
               if [ "$status_val" = "claimed" ]; then
                 printf '%s\n' "$window_id" > "$state_dir/last_claimed.tmp"
                 mv -f "$state_dir/last_claimed.tmp" "$state_dir/last_claimed"
-                rm -f "$state_dir/last_failed"
+                rm -f "$state_dir/last_failed" "$state_dir/last_retry"
               else
                 printf '%s %s %s\n' "$window_id" "$now_epoch" "$summary" > "$state_dir/last_failed.tmp"
                 mv -f "$state_dir/last_failed.tmp" "$state_dir/last_failed"
+                rm -f "$state_dir/last_retry"
               fi
               jq -nc --arg w "$window_id" --arg s "$status_val" --arg sum "$summary" --arg ts "$now_iso" \
                 '{ok:true,window_id:$w,status:$s,summary:$sum,finished_at:$ts}'
@@ -207,9 +208,9 @@
             reset)
               mode="''${2:---failed}"
               if [ "$mode" = "--all" ]; then
-                rm -f "$state_dir/last_claimed" "$state_dir/last_failed"
+                rm -f "$state_dir/last_claimed" "$state_dir/last_failed" "$state_dir/last_retry"
               else
-                rm -f "$state_dir/last_failed"
+                rm -f "$state_dir/last_failed" "$state_dir/last_retry"
               fi
               jq -nc --arg mode "$mode" '{ok:true,reset:$mode}'
               ;;
@@ -272,6 +273,73 @@
         '';
       };
 
+      retryHandler = pkgs.writeShellApplication {
+        name = "epic-free-games-retry-handler";
+        runtimeInputs = [
+          hermesCfg.package
+          hermesEpicBrave
+          pkgs.bash
+          pkgs.coreutils
+          pkgs.jq
+          pkgs.netcat-openbsd
+          pkgs.util-linux
+        ];
+        text = ''
+          set -euo pipefail
+          HERMES_HOME="''${HERMES_HOME:-${hermesHome}}"
+          STATE_DIR="$HERMES_HOME/epic-free-games"
+          JOBS_FILE="$HERMES_HOME/cron/jobs.json"
+          COOLDOWN_S=${toString failCooldownSeconds}
+          CLIENT_HOST=${lib.escapeShellArg cfg.clientControlHost}
+          CLIENT_PORT=${toString cfg.clientControlPort}
+
+          [ -f "$STATE_DIR/last_failed" ] || exit 0
+          read -r fail_win fail_ts _ < "$STATE_DIR/last_failed" || exit 0
+          [[ "''${fail_ts:-}" =~ ^[0-9]+$ ]] || exit 0
+
+          if [ -f "$STATE_DIR/last_claimed" ] && [ "$(tr -d '[:space:]' < "$STATE_DIR/last_claimed")" = "''${fail_win:-}" ]; then
+            rm -f "$STATE_DIR/last_failed" "$STATE_DIR/last_retry"
+            exit 0
+          fi
+
+          now="$(date -u +%s)"
+          if (( now - fail_ts < COOLDOWN_S )); then
+            exit 0
+          fi
+
+          last_retry="$(cat "$STATE_DIR/last_retry" 2>/dev/null || echo 0)"
+          if [[ "$last_retry" =~ ^[0-9]+$ ]] && (( now - last_retry < COOLDOWN_S )); then
+            exit 0
+          fi
+
+          status_json="$(printf 'status\n' | nc -w 5 -N "$CLIENT_HOST" "$CLIENT_PORT" 2>/dev/null || true)"
+          if ! jq -e '.ok == true' <<< "$status_json" >/dev/null 2>&1; then
+            exit 0
+          fi
+
+          exec 9>"$STATE_DIR/trigger.lock"
+          flock -n 9 || exit 0
+
+          [ -r "$JOBS_FILE" ] || exit 0
+          mapfile -t job_ids < <(
+            jq -r '(.jobs // .)
+              | map(select((.enabled // true) != false and ((.state // "scheduled") | IN("paused","completed") | not)))
+              | map(select(((.script // "") | endswith("epic-free-games-gate.sh")) or ((.name // "") | ascii_downcase == "epic free games")))
+              | .[].id // empty' "$JOBS_FILE" 2>/dev/null || true
+          )
+          [ "''${#job_ids[@]}" -gt 0 ] || exit 0
+
+          printf '%s\n' "$now" > "$STATE_DIR/last_retry"
+          touch "$STATE_DIR/auto-trigger.active"
+          trap 'rm -f "$STATE_DIR/auto-trigger.active"' EXIT
+
+          for jid in "''${job_ids[@]}"; do
+            echo "Retrying Hermes cron job $jid after failure cooldown" >&2
+            hermes cron run "$jid" >&2 || true
+          done
+        '';
+      };
+
       epicSkill = ''
         ---
         name: epic-free-games
@@ -317,7 +385,7 @@
              ```bash
              hermes-epic-brave record "<window_id>" failed "<concise reason>"
              ```
-             Then finish with a concise 1–2 line failure summary naming the error and any user action needed (manually re-running the cron job retries immediately; automatic retries wait 2 hours).
+             Then finish with a concise 1–2 line failure summary naming the error and any user action needed (manually re-running the cron job retries immediately; automatic retries wait 1 hour).
         6. **Schedule note:**
            - The recurring `"Epic Free Games"` cron job (`5 11,12,15,18 * * *` in `America/New_York`) plus `hyrulecastle`'s login/resume trigger automatically handles weekly Thursday drops, daily 11:00 ET Holiday/Mystery Game drops, DST changes, and launch-minute Epic 503 retries.
            - Only if `upcoming_offers` shows an unusual drop time outside 11:00 ET, use `cronjob_manage` to schedule a one-shot run ~5 minutes after that drop time (using `scripts/epic-free-games-gate.sh`).
@@ -423,6 +491,47 @@
               ExecStart = lib.getExe triggerHandler;
               StandardInput = "socket";
               StandardOutput = "socket";
+              StandardError = "journal";
+              UMask = "0007";
+              NoNewPrivileges = true;
+              PrivateTmp = true;
+              ProtectSystem = "strict";
+              ReadWritePaths = [ hermesCfg.stateDir ];
+            };
+          };
+
+          systemd.timers.epic-free-games-retry = {
+            description = "Retry Epic Free Games claim 1 hour after a failure";
+            wantedBy = [ "timers.target" ];
+            timerConfig = {
+              OnCalendar = "*:0/2";
+              AccuracySec = "30s";
+              Unit = "epic-free-games-retry.service";
+            };
+          };
+
+          systemd.services.epic-free-games-retry = {
+            description = "Retry Epic Free Games claim after failure cooldown";
+            after = [
+              "local-fs.target"
+              "network.target"
+              "hermes-agent.service"
+            ];
+            unitConfig = {
+              ConditionPathExists = "${hermesHome}/epic-free-games/last_failed";
+            };
+            environment =
+              {
+                HOME = hermesCfg.stateDir;
+                HERMES_HOME = hermesHome;
+              }
+              // config.services.hermes-agent.environment;
+            serviceConfig = {
+              Type = "oneshot";
+              User = hermesCfg.user;
+              Group = hermesCfg.group;
+              EnvironmentFile = hermesCfg.environmentFiles;
+              ExecStart = lib.getExe retryHandler;
               StandardError = "journal";
               UMask = "0007";
               NoNewPrivileges = true;
