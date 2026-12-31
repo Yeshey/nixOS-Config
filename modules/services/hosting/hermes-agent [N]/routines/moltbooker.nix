@@ -9,6 +9,7 @@
     }:
     let
       cfg = config.services.hermes-agent-setup;
+      mcfg = cfg.routines.moltbooker;
       hermesCfg = config.services.hermes-agent;
       hermesHome = "${hermesCfg.stateDir}/.hermes";
       profileDir = "${hermesHome}/profiles/moltbooker";
@@ -24,7 +25,7 @@
       moltbookMcp = pkgs.writeShellApplication {
         name = "moltbook-mcp";
         text = ''
-          exec ${moltbookPython}/bin/python3 ${./_mcp/moltbook.py} "$@"
+          exec ${moltbookPython}/bin/python3 ${../_mcp/moltbook.py} "$@"
         '';
       };
 
@@ -55,7 +56,7 @@
       moltbookConfigYaml = yamlFormat.generate "moltbooker-config.yaml" {
         model = {
           provider = cfg.defaultProvider;
-          default = cfg.moltbookModel;
+          default = mcfg.model;
         };
         providers = {
           omniroute = {
@@ -160,8 +161,8 @@
             ${lib.optionalString (cfg.telegramAllowedUsers != [ ]) ''
               echo "TELEGRAM_ALLOWED_USERS=${lib.concatStringsSep "," cfg.telegramAllowedUsers}"
             ''}
-            ${lib.optionalString (cfg.moltbookTelegramChatId != "") ''
-              echo "TELEGRAM_HOME_CHANNEL=${cfg.moltbookTelegramChatId}"
+            ${lib.optionalString (mcfg.telegramChatId != "") ''
+              echo "TELEGRAM_HOME_CHANNEL=${mcfg.telegramChatId}"
             ''}
             if [ -n "$ENV_SRC" ] && [ -r "$ENV_SRC" ]; then
               grep -E '^(OMNIROUTE_API_KEY|MOLTBOOK_API_KEY|TAVILY_API_KEY)=' "$ENV_SRC" || true
@@ -200,11 +201,11 @@
               HOME=${lib.escapeShellArg hermesCfg.stateDir} \
               HERMES_HOME="$HERMES_HOME" \
               hermes -p moltbooker cron edit "$existing_id" \
-                --schedule ${lib.escapeShellArg cfg.moltbookCron} \
+                --schedule ${lib.escapeShellArg mcfg.schedule} \
                 --prompt "$prompt" \
-                --timezone ${lib.escapeShellArg cfg.moltbookTimezone} \
-                --deliver ${lib.escapeShellArg "telegram:${cfg.moltbookTelegramChatId}"} \
-                --model ${lib.escapeShellArg cfg.moltbookModel} \
+                --timezone ${lib.escapeShellArg mcfg.timezone} \
+                --deliver ${lib.escapeShellArg "telegram:${mcfg.telegramChatId}"} \
+                --model ${lib.escapeShellArg mcfg.model} \
                 --provider ${lib.escapeShellArg cfg.defaultProvider} \
                 --continuity
           else
@@ -212,34 +213,71 @@
               HOME=${lib.escapeShellArg hermesCfg.stateDir} \
               HERMES_HOME="$HERMES_HOME" \
               hermes -p moltbooker cron create \
-                ${lib.escapeShellArg cfg.moltbookCron} \
+                ${lib.escapeShellArg mcfg.schedule} \
                 "$prompt" \
                 --name "Moltbook" \
-                --timezone ${lib.escapeShellArg cfg.moltbookTimezone} \
-                --deliver ${lib.escapeShellArg "telegram:${cfg.moltbookTelegramChatId}"} \
-                --model ${lib.escapeShellArg cfg.moltbookModel} \
+                --timezone ${lib.escapeShellArg mcfg.timezone} \
+                --deliver ${lib.escapeShellArg "telegram:${mcfg.telegramChatId}"} \
+                --model ${lib.escapeShellArg mcfg.model} \
                 --provider ${lib.escapeShellArg cfg.defaultProvider} \
                 --continuity
           fi
         '';
       };
     in
-    lib.mkIf (cfg.enable && cfg.enableMoltbooker) {
-      systemd.services.hermes-moltbooker-setup = {
-        description = "Provision Hermes moltbooker profile and daily Moltbook cron job";
-        wantedBy = [ "multi-user.target" ];
-        before = [ "hermes-agent.service" ];
-        after = [ "local-fs.target" "systemd-tmpfiles-setup.service" ];
-        serviceConfig = {
-          Type = "oneshot";
-          RemainAfterExit = true;
-          ExecStart = lib.getExe setupScript;
+    {
+      options.services.hermes-agent-setup.routines.moltbooker = {
+        enable = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = "Provision the dedicated `moltbooker` Hermes profile, Moltbook MCP server, and daily cron routine.";
+        };
+
+        model = lib.mkOption {
+          type = lib.types.str;
+          default = "best-intelligence";
+          description = "Model used by the moltbooker profile and daily cron job.";
+        };
+
+        schedule = lib.mkOption {
+          type = lib.types.str;
+          default = "0 4 * * *";
+          description = "Cron schedule for the daily Moltbook interaction routine.";
+        };
+
+        timezone = lib.mkOption {
+          type = lib.types.str;
+          default = "Europe/Lisbon";
+          description = "IANA timezone for the daily Moltbook cron routine.";
+        };
+
+        telegramChatId = lib.mkOption {
+          type = lib.types.str;
+          default = if cfg.telegramHomeChannel != "" then cfg.telegramHomeChannel else "1173067555";
+          description = "Telegram chat ID for delivering Moltbook cron summaries.";
         };
       };
 
-      systemd.services.hermes-agent = {
-        after = [ "hermes-moltbooker-setup.service" ];
-        wants = [ "hermes-moltbooker-setup.service" ];
+      config = lib.mkIf (cfg.enable && mcfg.enable) {
+        systemd.services.hermes-moltbooker-setup = {
+          description = "Provision Hermes moltbooker profile and daily Moltbook cron job";
+          wantedBy = [ "multi-user.target" ];
+          before = [ "hermes-agent.service" ];
+          after = [
+            "local-fs.target"
+            "systemd-tmpfiles-setup.service"
+          ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            ExecStart = lib.getExe setupScript;
+          };
+        };
+
+        systemd.services.hermes-agent = {
+          after = [ "hermes-moltbooker-setup.service" ];
+          wants = [ "hermes-moltbooker-setup.service" ];
+        };
       };
     };
 }

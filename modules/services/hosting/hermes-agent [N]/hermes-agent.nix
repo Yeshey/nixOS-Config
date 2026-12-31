@@ -179,35 +179,6 @@
           description = "Default Telegram chat ID for `hermes send --to telegram` (home channel).";
         };
 
-        enableMoltbooker = lib.mkOption {
-          type = lib.types.bool;
-          default = true;
-          description = "Provision the dedicated `moltbooker` Hermes profile, Moltbook MCP server, and daily cron automation.";
-        };
-
-        moltbookModel = lib.mkOption {
-          type = lib.types.str;
-          default = "best-intelligence";
-          description = "Model used by the moltbooker profile and daily cron job.";
-        };
-
-        moltbookCron = lib.mkOption {
-          type = lib.types.str;
-          default = "0 4 * * *";
-          description = "Cron schedule for the daily Moltbook interaction job.";
-        };
-
-        moltbookTimezone = lib.mkOption {
-          type = lib.types.str;
-          default = "Europe/Lisbon";
-          description = "IANA timezone for the daily Moltbook cron job.";
-        };
-
-        moltbookTelegramChatId = lib.mkOption {
-          type = lib.types.str;
-          default = if cfg.telegramHomeChannel != "" then cfg.telegramHomeChannel else "1173067555";
-          description = "Telegram chat ID for delivering Moltbook cron summaries.";
-        };
         enableBotScreen = lib.mkOption {
           type = lib.types.bool;
           default = true;

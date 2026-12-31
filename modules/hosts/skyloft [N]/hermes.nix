@@ -74,6 +74,7 @@
             locale = "en-US,pt-PT";
           };
         };
+        routines.epicFreeGames.enable = true;
       };
     };
 }
