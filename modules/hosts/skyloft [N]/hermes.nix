@@ -6,7 +6,6 @@
       imports = [
         inputs.self.modules.nixos.hermes-agent
         inputs.self.modules.nixos.browser-egress-proxy-client
-        inputs.self.modules.nixos.epic-free-games
       ];
 
       sops.secrets = {
@@ -21,6 +20,7 @@
         groq_api_key = { };
         cerebras_key = { };
         nvidia_nim_api_key = { };
+        cloakbrowser_license_key = { };
       };
 
       sops.templates."hermes.env" = {
@@ -46,7 +46,16 @@
         '';
       };
 
-      # Failover browser egress for Bot Screen Chromium:
+      sops.templates."cloakbrowser.env" = {
+        owner = "hermes";
+        mode = "0400";
+        restartUnits = [ "cloakbrowser-update.service" ];
+        content = ''
+          CLOAKBROWSER_LICENSE_KEY=${config.sops.placeholder.cloakbrowser_license_key}
+        '';
+      };
+
+      # Failover browser egress for CloakBrowser only:
       # primary oneplus-13 (SSH SOCKS5) -> fallback hyrulecastle (tinyproxy) -> direct.
       services.browser-egress-proxy-client.enable = true;
 
@@ -56,18 +65,15 @@
         publicUrl = "https://skyloft.tailb6874b.ts.net:8444";
         telegramAllowedUsers = [ "1173067555" ];
         enableBotScreen = true;
-        browserEgressProxy = config.services.browser-egress-proxy-client.proxyPacUrl;
-        personalBrowser = {
-          enable = true;
-          remoteHost = "100.95.244.52"; # hyrulecastle
+        browser = {
+          backend = "cloakbrowser";
+          cloakbrowser = {
+            environmentFile = config.sops.templates."cloakbrowser.env".path;
+            egressProxy = config.services.browser-egress-proxy-client.proxyPacUrl;
+            timezone = "Europe/Lisbon";
+            locale = "en-US,pt-PT";
+          };
         };
-      };
-
-      services.epic-free-games = {
-        enable = true;
-        clientControlHost = "100.95.244.52"; # hyrulecastle
-        triggerBindAddress = "100.97.153.5"; # skyloft
-        allowedTailscaleClients = [ "100.95.244.52" ]; # hyrulecastle
       };
     };
 }

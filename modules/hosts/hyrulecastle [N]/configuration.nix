@@ -41,8 +41,6 @@
       # hosting
       t3code
       browser-egress-proxy
-      hermes-personal-browser-client
-      epic-free-games-client
       # speedtest-tracker
     ];
     home-manager.sharedModules = [
@@ -51,24 +49,9 @@
 
     services.t3code.desktopClientMode = true;
 
-    # Serve the fallback HTTP forwarding proxy on Tailscale for skyloft's Bot Screen
-    # Chromium when the primary phone proxy (oneplus-13) is unreachable.
+    # Serve the fallback HTTP forwarding proxy on Tailscale for skyloft's CloakBrowser
+    # when the primary phone proxy (oneplus-13) is unreachable.
     services.browser-egress-proxy.enable = true;
-
-    # Expose Brave's loopback CDP endpoint on the Tailscale IP for skyloft's Hermes browser tools.
-    services.hermes-personal-browser-client = {
-      enable = true;
-      tailscaleBindAddress = "100.95.244.52";
-      allowedTailscaleClients = [ "100.97.153.5" ]; # skyloft
-    };
-
-    # Advertise GNOME login / resume to skyloft and launch/release Brave on demand for Epic free games.
-    services.epic-free-games-client = {
-      enable = true;
-      listenAddress = "100.95.244.52";
-      allowedTailscaleClients = [ "100.97.153.5" ]; # skyloft
-      serverTriggerHost = "100.97.153.5"; # skyloft
-    };
 
     hardware.nvidia.prime.busIds = {
       intel = "PCI:0:2:0";

@@ -122,15 +122,27 @@
           description = "Additional trusted proxy addresses for the Hermes dashboard (127.0.0.1 is always included).";
         };
 
-        browserEgressProxy = lib.mkOption {
-          type = lib.types.nullOr lib.types.str;
-          default = null;
-          example = "http://127.0.0.1:8888";
-          description = ''
-            URL of a forwarding HTTP proxy (e.g. `services.browser-egress-proxy-client.proxyUrl`)
-            that the integrated Bot Screen Chromium sends all its traffic through, so the browser
-            egresses through the configured proxy chain instead of this host's cloud link.
-          '';
+        browser = {
+          backend = lib.mkOption {
+            type = lib.types.str;
+            default = "chromium";
+            description = ''
+              Integrated Bot Screen browser backend (e.g. `"chromium"`, `"cloakbrowser"`,
+              or any future backend module under `hermes-agent [N]/browsers/`).
+            '';
+          };
+
+          executablePath = lib.mkOption {
+            type = lib.types.str;
+            default = "${pkgs.chromium}/bin/chromium";
+            description = "Executable path launched by Hermes for its integrated Bot Screen browser (set automatically by the selected backend).";
+          };
+
+          extraArgs = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            description = "Additional flags passed via `browser.chromium_args` to the integrated Bot Screen browser.";
+          };
         };
 
         environmentHints = lib.mkOption {
@@ -227,8 +239,8 @@
           environment =
             {
               SEARXNG_URL = "http://${cfg.searxHost}:${toString cfg.searxPort}";
-              AGENT_BROWSER_EXECUTABLE_PATH = "${pkgs.chromium}/bin/chromium";
-              BROWSER_EXECUTABLE_PATH = "${pkgs.chromium}/bin/chromium";
+              AGENT_BROWSER_EXECUTABLE_PATH = cfg.browser.executablePath;
+              BROWSER_EXECUTABLE_PATH = cfg.browser.executablePath;
             }
             // lib.optionalAttrs cfg.enableBotScreen {
               XDG_DATA_DIRS = lib.concatStringsSep ":" [
@@ -321,21 +333,14 @@
             terminal.backend = "local";
 
             browser = {
-              executable_path = "${pkgs.chromium}/bin/chromium";
+              executable_path = cfg.browser.executablePath;
               headed = cfg.enableBotScreen;
               # Keep the per-profile Bot Desktop cookie jar for every launch, even when
               # the screen is not up yet (same path desktop_profile.profile_dir() uses).
               user_data_dir = "bot-desktop/browser-profile";
               # Opt out of Blink's AutomationControlled feature so navigator.webdriver is
               # false; reduces obvious bot fingerprints on sites with Cloudflare Turnstile.
-              chromium_args =
-                [ "--disable-blink-features=AutomationControlled" ]
-                ++ lib.optional (cfg.browserEgressProxy != null) (
-                  if lib.hasPrefix "data:" cfg.browserEgressProxy then
-                    "--proxy-pac-url=${cfg.browserEgressProxy}"
-                  else
-                    "--proxy-server=${cfg.browserEgressProxy}"
-                );
+              chromium_args = [ "--disable-blink-features=AutomationControlled" ] ++ cfg.browser.extraArgs;
             };
 
             approvals.mode = "off";
