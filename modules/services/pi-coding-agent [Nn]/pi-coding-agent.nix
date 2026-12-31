@@ -146,7 +146,9 @@
 
         settings = {
           inherit defaultProvider defaultModel;
-          defaultThinkingLevel = "high";
+          # Default to "low" reasoning effort for routine agentic turns (avoids long
+          # hesitation loops on Qwen4; raise to "high" manually for hard planning/debugging).
+          defaultThinkingLevel = "low";
           theme = "dark";
 
           packages = [

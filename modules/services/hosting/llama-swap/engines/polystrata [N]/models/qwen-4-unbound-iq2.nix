@@ -76,9 +76,10 @@
             # Adapt the VRAM expert cache to active topics from RAM page cache.
             "--expert-swaps"
             "32"
-            # Skip CPU-missed experts only when ranked 7th-8th out of 8 across the entire verify window.
+            # Keep all 8 routed experts active (disable CPU tail-skipping so rank 7-8 misses
+            # don't add logit noise that nudges IQ2_M into hesitation/tool loops).
             "--tail-skip"
-            "6"
+            "0"
             # Lossless Leviathan speculative rejection sampling (stochastic MTP enabled by default
             # under --leviathan) so sampled requests (temperature > 0) keep full MTP speedup instead
             # of falling back to greedy T=0; explicit temperature=0 requests still use pure greedy MTP.
@@ -113,18 +114,30 @@
             (toString polyCfg.threads)
           ];
           # Disable PolyStrata rule #3354's silent greedy (T=0) override on MTP models when a
-          # client omits sampling parameters (which otherwise locks agent tool calls into
-          # deterministic A->B loops under --basinkv). With --leviathan, omitted-sampling requests
-          # run lossless stochastic MTP (temp 0.7/top_p 0.95/top_k 20; instruct also inherits
-          # presence_penalty 1.5 from qwen4exp's model card), while explicit client temperature=0
-          # still strips card penalties and runs pure greedy MTP.
+          # client omits sampling parameters. With --leviathan, omitted-sampling requests run
+          # lossless stochastic MTP with mild anti-repetition penalties (verified supported inside
+          # verify_leviathan without disabling MTP drafting): temperature 0.85 + min_p 0.05 +
+          # presence_penalty 0.4 over the last 256 tokens breaks thinking hesitation loops without
+          # corrupting code/JSON syntax, while explicit client temperature=0 stays pure greedy MTP.
           sampling = {
-            temperature = 0.7;
+            temperature = 0.85;
             top_p = 0.95;
             top_k = 20;
+            min_p = 0.05;
+            presence_penalty = 0.4;
+            penalty_last_n = 256;
           };
-          # Guard against runaway thinking loops.
-          reasoning_loop_recovery = "stop";
+          # Strip thinking blocks from turns prior to the latest user message (keeps full
+          # reasoning + KV prefix reuse across tool calls within the active user turn, while
+          # stopping old "Let me..." chains from self-conditioning later turns).
+          preserve_thinking = false;
+          # Use "wrap" (not "stop"): activates PolyStrata's reasoning_hesitation_score() every 128
+          # tokens to catch short-line "Let me..." hesitation loops and cleanly close </think> so
+          # the model emits its tool call/answer instead of getting stream-aborted.
+          reasoning_loop_recovery = "wrap";
+          # If the model emits EOS while still inside <think>, close </think> once so it can
+          # finish with a tool call or answer instead of returning an empty reply (#1053).
+          reasoning_close_retry = true;
           vision = {
             exe = "${polyPkg}/bin/strata-vision";
             mmproj = mmprojPath;
