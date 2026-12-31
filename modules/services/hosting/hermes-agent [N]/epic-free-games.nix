@@ -303,7 +303,6 @@
            - Wait for the offer page to finish rendering before inspecting buttons (`In Library` vs `Get`).
            - **Important — Epic silent SSO bounce:** Clicking `Get` routinely bounces through `https://www.epicgames.com/id/login?...&purchaseIntentId=...` for 2–5 seconds (often with an empty body while redirecting) to refresh the store auth token before redirecting straight back to checkout. **Do NOT declare a login wall just because `location.href` briefly contains `/id/login` or `body` is empty.** Wait up to ~15 seconds (polling every 2–3 seconds) for redirects and the checkout modal/iframe to settle.
            - Only treat it as a login wall if the page **remains** on `/id/login` after loading and renders an actual sign-in form (email/password inputs or Sign In buttons).
-           - If an actual login screen, 2FA, CAPTCHA / human verification, age-gate error, or checkout failure blocks claiming: stop immediately—never ask for passwords in chat and do not loop endlessly.
            - For each offer in `offers`, verify whether it is already `In Library` or complete the `$0.00` Place Order checkout and confirm it is owned.
         4. **Clean up browser tabs & Brave:**
            - Close only the tab(s) you opened (`browser_close_tab`).
