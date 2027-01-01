@@ -157,7 +157,6 @@
             "npm:pi-smart-compact"
             "npm:pi-context-tools"
             "npm:pi-loop-police"
-            "npm:pi-canary"
             # "npm:pi-goal-x"
           ];
 
